@@ -12,6 +12,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["127.0.0.1", ...devLanHosts],
   serverExternalPackages: ["sharp"],
   experimental: {
+    agentUpgrade: "security",
     typedEnv: true,
     serverActions: {
       bodySizeLimit: "12mb",
