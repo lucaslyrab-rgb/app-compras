@@ -6,6 +6,8 @@ import { runMigrations } from "../../scripts/migration-runner.mjs";
 import {
   getStoreConference,
   saveConferenceDraft,
+  recordConferenceInputDraft,
+  getConferenceInputDrafts,
   finalizeConference,
   reconcileConferenceWithCurrentOrder,
   cancelConferenceWithoutReplacementOrder,
@@ -158,6 +160,20 @@ integration("Fase 5: Ações e Serviços de Conferência de Entrega e Perdas", (
       version = result!.header.version;
     });
 
+    it("registra a digitação antes do salvamento sem alterar o item oficial nem expor o rascunho a outro usuário", async () => {
+      await recordConferenceInputDraft({ conferenceId: confId, storeId: storeId1, userId: userId1,
+        productId: productId1, expectedVersion: version, rawWeight: "12,", isUnreceived: false });
+      const drafts = await getConferenceInputDrafts(confId, userId1);
+      expect(drafts).toMatchObject([{ productId: productId1, rawWeight: "12," }]);
+      expect(await getConferenceInputDrafts(confId, userId2)).toEqual([]);
+      const official = await getStoreConference(storeId1, cycleDate);
+      expect(official!.header.version).toBe(version);
+      expect(official!.items.find((item) => item.productId === productId1)?.receivedWeightKg).toBeNull();
+      await expect(recordConferenceInputDraft({ conferenceId: confId, storeId: storeId2, userId: userId2,
+        productId: productId1, expectedVersion: version, rawWeight: "99", isUnreceived: false }))
+        .rejects.toThrow(ConferenceValidationError);
+    });
+
     it("rejeita gravação com versão desatualizada (concorrência entre operadores)", async () => {
       await expect(
         saveConferenceDraft({
@@ -193,6 +209,10 @@ integration("Fase 5: Ações e Serviços de Conferência de Entrega e Perdas", (
       expect(updated!.header.verifiedItems).toBe(1);
       expect(updated!.header.version).toBe(version);
       expect(updated!.items.find((i) => i.productId === productId1)?.receivedWeightKg).toBe(162.4);
+      expect(await getConferenceInputDrafts(confId, userId1)).toEqual([]);
+      await expect(recordConferenceInputDraft({ conferenceId: confId, storeId: storeId1, userId: userId1,
+        productId: productId1, expectedVersion: version - 1, rawWeight: "13", isUnreceived: false }))
+        .rejects.toThrow(ConferenceValidationError);
     });
 
     it("impede finalizar conferência enquanto houver itens pendentes", async () => {
