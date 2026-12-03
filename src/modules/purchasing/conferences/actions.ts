@@ -11,7 +11,31 @@ import {
   cancelConferenceWithoutReplacementOrder,
   addOutsideOrderItem,
   removeOutsideOrderItem,
+  recordConferenceInputDraft,
 } from "./repository";
+
+export async function saveConferenceInputDraftAction(input: {
+  conferenceId: string;
+  productId: string;
+  expectedVersion: number;
+  rawWeight: string;
+  isUnreceived: boolean;
+}): Promise<{ savedAt: string }> {
+  const principal = await requirePrincipal();
+  assertPermission(principal, "loja:conferencia", "Você não tem permissão para conferência de entrega.");
+  if (!principal.storeId) throw new AuthorizationError("Operação permitida apenas para a sua loja vinculada.");
+  if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1 ||
+      typeof input.rawWeight !== "string" || input.rawWeight.length > 40 ||
+      typeof input.isUnreceived !== "boolean") {
+    throw new ConferenceValidationError("Rascunho de pesagem inválido.");
+  }
+  const savedAt = await recordConferenceInputDraft({
+    ...input,
+    storeId: principal.storeId,
+    userId: principal.userId,
+  });
+  return { savedAt };
+}
 
 export type ConferenceActionState = {
   status?: "success" | "error";

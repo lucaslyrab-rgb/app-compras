@@ -5,7 +5,7 @@ import { hasPermission } from "@/modules/identity/domain";
 import { isCycleDate } from "@/modules/purchasing/domain";
 import { currentPurchaseCycle } from "@/modules/ordering/calendar/service";
 import { getStoreName } from "@/modules/ordering/repository";
-import { getStoreConference, listStoreConferenceCycles } from "@/modules/purchasing/conferences/repository";
+import { getStoreConference, getConferenceInputDrafts, listStoreConferenceCycles } from "@/modules/purchasing/conferences/repository";
 import { ConferenceWorkspace } from "@/modules/purchasing/conferences/conference-workspace";
 import { ConferenceCycleSelector } from "@/modules/purchasing/conferences/conference-cycle-selector";
 import { StoreNavigation } from "@/components/store-navigation";
@@ -96,6 +96,9 @@ export default async function ConferencePage({
           photoUpdatedAt: toIsoDateString(p.photoUpdatedAt),
         }))
       : [];
+  const inputDrafts = conferenceData.header.status === "IN_PROGRESS"
+    ? await getConferenceInputDrafts(conferenceData.header.id, principal.userId)
+    : [];
 
   return (
     // key pela identidade da conferência: trocar de ciclo deve reiniciar todo o
@@ -105,6 +108,8 @@ export default async function ConferencePage({
       key={conferenceData.header.id}
       header={conferenceData.header}
       initialItems={conferenceData.items}
+      initialInputDrafts={inputDrafts}
+      userId={principal.userId}
       cycles={cycleOptions}
       hasOrderPermission={hasOrderPermission}
       hasLossPermission={hasLossPermission}

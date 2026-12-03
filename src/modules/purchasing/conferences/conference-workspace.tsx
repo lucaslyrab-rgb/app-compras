@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useActionState, useMemo, useState, type MouseEvent } from "react";
+import { Fragment, useActionState, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { PACKAGED_SECTION_LABEL, sortForOperationalLists, startsPackagedSection } from "@/lib/product-sections";
 import { ProductPhoto } from "@/components/product-photo";
 import { StoreNavigation } from "@/components/store-navigation";
@@ -14,6 +14,7 @@ import {
 } from "./domain";
 import {
   saveConferenceDraftAction,
+  saveConferenceInputDraftAction,
   finalizeConferenceAction,
   reconcileConferenceAction,
   cancelConferenceAction,
@@ -23,6 +24,7 @@ import {
   type ConferenceReconcileState,
   type OutsideOrderItemState,
 } from "./actions";
+import type { ConferenceInputDraft } from "./repository";
 
 export type ConferenceProductOption = {
   id: string;
@@ -65,9 +67,28 @@ function buildEditingWeights(items: ConferenceItem[]): Record<string, string> {
   return map;
 }
 
+function applyInputDrafts(items: ConferenceItem[], drafts: Array<Pick<ConferenceInputDraft, "productId" | "rawWeight" | "isUnreceived">>): ConferenceItem[] {
+  const byProduct = new Map(drafts.map((draft) => [draft.productId, draft]));
+  return items.map((item) => {
+    const draft = byProduct.get(item.productId);
+    if (!draft) return item;
+    const number = Number(draft.rawWeight.replace(",", "."));
+    return { ...item,
+      receivedWeightKg: draft.isUnreceived ? 0 : draft.rawWeight.trim() && Number.isFinite(number) && number > 0 ? number : null,
+      isUnreceived: draft.isUnreceived,
+    };
+  });
+}
+
+function draftTimestamp(): number {
+  return Date.now();
+}
+
 export function ConferenceWorkspace({
   header,
   initialItems,
+  initialInputDrafts,
+  userId,
   cycles,
   hasOrderPermission,
   hasLossPermission,
@@ -75,16 +96,71 @@ export function ConferenceWorkspace({
 }: {
   header: ConferenceHeader;
   initialItems: ConferenceItem[];
+  initialInputDrafts: ConferenceInputDraft[];
+  userId: string;
   cycles: string[];
   hasOrderPermission: boolean;
   hasLossPermission: boolean;
   /** Catálogo ativo, para lançar itens recebidos fora do pedido. */
   products?: ConferenceProductOption[];
 }) {
-  const [items, setItems] = useState<ConferenceItem[]>(initialItems);
+  const [items, setItems] = useState<ConferenceItem[]>(() => applyInputDrafts(initialItems, initialInputDrafts));
   const [filter, setFilter] = useState<FilterType>("ALL");
   const [query, setQuery] = useState("");
-  const [editingWeights, setEditingWeights] = useState<Record<string, string>>(() => buildEditingWeights(initialItems));
+  const [editingWeights, setEditingWeights] = useState<Record<string, string>>(() => ({
+    ...buildEditingWeights(initialItems),
+    ...Object.fromEntries(initialInputDrafts.map((draft) => [draft.productId, draft.rawWeight])),
+  }));
+  const [draftStatus, setDraftStatus] = useState<"idle" | "saving" | "saved" | "error">(initialInputDrafts.length ? "saved" : "idle");
+  const draftTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const draftRequest = useRef<Promise<void>>(Promise.resolve());
+  const localDraftKey = `compras:conferencia:rascunho:${userId}:${header.id}`;
+
+  function scheduleInputDraft(productId: string, rawWeight: string, isUnreceived: boolean, delay = 850) {
+    const updatedAt = draftTimestamp();
+    try {
+      const previous = JSON.parse(sessionStorage.getItem(localDraftKey) || "{}");
+      sessionStorage.setItem(localDraftKey, JSON.stringify({
+        version,
+        entries: { ...(previous.version === version ? previous.entries : {}),
+          [productId]: { productId, rawWeight, isUnreceived, updatedAt } },
+      }));
+    } catch { /* O rascunho no servidor continua disponível se o navegador bloquear storage. */ }
+    setDraftStatus("saving");
+    clearTimeout(draftTimers.current[productId]);
+    draftTimers.current[productId] = setTimeout(() => {
+      delete draftTimers.current[productId];
+      draftRequest.current = draftRequest.current.catch(() => {}).then(async () => {
+        try {
+          await saveConferenceInputDraftAction({ conferenceId: header.id, productId, expectedVersion: version, rawWeight, isUnreceived });
+          setDraftStatus("saved");
+        } catch {
+          setDraftStatus("error");
+        }
+      });
+    }, delay);
+  }
+
+  useEffect(() => {
+    try {
+      const local = JSON.parse(sessionStorage.getItem(localDraftKey) || "{}");
+      if (local.version !== header.version || !local.entries) return;
+      const serverTimes = new Map(initialInputDrafts.map((draft) => [draft.productId, Date.parse(draft.savedAt)]));
+      const newer = Object.values(local.entries).filter((entry): entry is {
+        productId: string; rawWeight: string; isUnreceived: boolean; updatedAt: number;
+      } => Boolean(entry && typeof entry === "object" && "productId" in entry && "rawWeight" in entry &&
+        "updatedAt" in entry && Number(entry.updatedAt) > (serverTimes.get(String(entry.productId)) || 0)));
+      if (newer.length) queueMicrotask(() => {
+        setItems((current) => applyInputDrafts(current, newer));
+        setEditingWeights((current) => ({ ...current, ...Object.fromEntries(newer.map((draft) => [draft.productId, draft.rawWeight])) }));
+        setDraftStatus("error");
+      });
+    } catch { /* Sem recuperação local; mantém o rascunho do servidor. */ }
+  }, [header.id, header.version, initialInputDrafts, localDraftKey]);
+
+  useEffect(() => () => {
+    Object.values(draftTimers.current).forEach(clearTimeout);
+  }, []);
 
   const itemsJsonPayload = useMemo(() => serializeItemsPayload(items), [items]);
 
@@ -93,7 +169,7 @@ export function ConferenceWorkspace({
   // cancelamento). Pesagens digitadas que ainda não foram salvas tornam
   // itemsJsonPayload diferente de lastSavedPayload - usado para não deixar
   // Sincronizar/Cancelar descartar peso não salvo sem confirmação explícita.
-  const [lastSavedPayload, setLastSavedPayload] = useState(itemsJsonPayload);
+  const [lastSavedPayload, setLastSavedPayload] = useState(() => serializeItemsPayload(initialItems));
   const hasUnsavedChanges = itemsJsonPayload !== lastSavedPayload;
 
   // Guarda o payload exatamente como foi enviado no submit mais recente de
@@ -291,6 +367,7 @@ export function ConferenceWorkspace({
   }, [items, filter, query]);
 
   function handleWeightChange(productId: string, val: string) {
+    scheduleInputDraft(productId, val, false);
     setEditingWeights((prev) => ({ ...prev, [productId]: val }));
     const num = Number(val.replace(",", "."));
     setItems((prev) =>
@@ -305,6 +382,7 @@ export function ConferenceWorkspace({
   }
 
   function handleMarkUnreceived(productId: string) {
+    scheduleInputDraft(productId, "0", true, 0);
     setEditingWeights((prev) => ({ ...prev, [productId]: "0" }));
     setItems((prev) =>
       prev.map((it) => {
@@ -315,6 +393,7 @@ export function ConferenceWorkspace({
   }
 
   function handleClearWeight(productId: string) {
+    scheduleInputDraft(productId, "", false, 0);
     setEditingWeights((prev) => ({ ...prev, [productId]: "" }));
     setItems((prev) =>
       prev.map((it) => {
@@ -500,6 +579,13 @@ export function ConferenceWorkspace({
           >
             {feedback.message}
           </div>
+        )}
+        {!isClosed && draftStatus !== "idle" && (
+          <p role="status" style={{ fontSize: 12, fontWeight: 650, color: draftStatus === "error" ? "#a30d25" : "#285b4e", margin: "4px 0 12px" }}>
+            {draftStatus === "saving" ? "Salvando rascunho da pesagem…" : draftStatus === "saved"
+              ? "Rascunho da pesagem salvo automaticamente. Use Salvar Parcial para confirmar a conferência."
+              : "Não foi possível sincronizar o rascunho. O valor está preservado nesta aba; tente novamente ou use Salvar Parcial."}
+          </p>
         )}
 
         {/* Barra de Filtros e Busca */}
@@ -742,8 +828,12 @@ export function ConferenceWorkspace({
                             <input
                               type="text"
                               inputMode="decimal"
+                              maxLength={40}
                               value={editingWeights[item.productId] ?? ""}
                               onChange={(e) => handleWeightChange(item.productId, e.target.value)}
+                              onBlur={(e) => {
+                                if (draftTimers.current[item.productId]) scheduleInputDraft(item.productId, e.target.value, false, 0);
+                              }}
                               placeholder="Peso real..."
                               disabled={item.isUnreceived || isSyncing}
                               style={{

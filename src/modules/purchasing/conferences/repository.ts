@@ -12,6 +12,84 @@ import {
 
 const CONFERENCE_UNIQUE_VIOLATION = "23505";
 
+export type ConferenceInputDraft = {
+  productId: string;
+  rawWeight: string;
+  isUnreceived: boolean;
+  savedAt: string;
+};
+
+/** Registra a edição sem alterar a conferência oficial ou sua versão. */
+export async function recordConferenceInputDraft(params: {
+  conferenceId: string;
+  storeId: string;
+  userId: string;
+  productId: string;
+  expectedVersion: number;
+  rawWeight: string;
+  isUnreceived: boolean;
+}): Promise<string> {
+  const { sql } = database();
+  return sql.begin(async (tx) => {
+    // O lock serializa este registro com Salvar Parcial/Finalizar; um envio atrasado
+    // nunca ressuscita uma edição anterior depois que a versão oficial avançou.
+    const [conf] = await tx`
+      SELECT c.purchase_cycle_date::text AS cycle_date
+      FROM store_delivery_conferences c
+      JOIN store_delivery_conference_items i ON i.conference_id = c.id
+        AND i.product_id = ${params.productId}::uuid AND i.removed_from_order = false
+      WHERE c.id = ${params.conferenceId}::uuid
+        AND c.store_id = ${params.storeId}::uuid
+        AND c.status = 'IN_PROGRESS'
+        AND c.version = ${params.expectedVersion}
+      FOR SHARE OF c
+    `;
+    if (!conf) throw new ConferenceValidationError("A conferência mudou. Atualize a página antes de continuar.");
+    const [row] = await tx`
+      INSERT INTO audit_events (id, actor_id, action, entity_type, entity_id, metadata, created_at)
+      VALUES (gen_random_uuid(), ${params.userId}::uuid,
+        'store_delivery_conference.input_draft', 'store_delivery_conferences', ${params.conferenceId},
+        ${JSON.stringify({
+          storeId: params.storeId,
+          cycleDate: conf.cycle_date,
+          productId: params.productId,
+          rawWeight: params.rawWeight,
+          isUnreceived: params.isUnreceived,
+          conferenceVersion: params.expectedVersion,
+        })}::jsonb,
+        now())
+      RETURNING created_at::text AS saved_at
+    `;
+    return row.saved_at;
+  });
+}
+
+export async function getConferenceInputDrafts(conferenceId: string, userId: string): Promise<ConferenceInputDraft[]> {
+  const { sql } = database();
+  const rows = await sql`
+    SELECT DISTINCT ON (a.metadata->>'productId')
+      a.metadata->>'productId' AS product_id,
+      a.metadata->>'rawWeight' AS raw_weight,
+      (a.metadata->>'isUnreceived')::boolean AS is_unreceived,
+      a.created_at::text AS saved_at
+    FROM audit_events a
+    JOIN store_delivery_conference_items i ON i.conference_id::text = a.entity_id
+      AND i.product_id::text = a.metadata->>'productId' AND i.removed_from_order = false
+    WHERE a.entity_type = 'store_delivery_conferences'
+      AND a.entity_id = ${conferenceId}
+      AND a.actor_id = ${userId}::uuid
+      AND a.action = 'store_delivery_conference.input_draft'
+      AND a.created_at > i.updated_at
+    ORDER BY a.metadata->>'productId', a.created_at DESC, a.id DESC
+  `;
+  return rows.map((row) => ({
+    productId: row.product_id,
+    rawWeight: row.raw_weight ?? "",
+    isUnreceived: Boolean(row.is_unreceived),
+    savedAt: row.saved_at,
+  }));
+}
+
 function isUniqueViolation(error: unknown): boolean {
   return Boolean(error) && typeof error === "object" && (error as { code?: string }).code === CONFERENCE_UNIQUE_VIOLATION;
 }
