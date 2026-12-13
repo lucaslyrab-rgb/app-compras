@@ -84,7 +84,12 @@ export async function loadSupplierBillingReport(
 
   const cycleDate = requestedCycle ?? availableCycles[0] ?? new Date().toISOString().split("T")[0];
 
-  // 3. Busca produtos vinculados como exclusivos ao fornecedor
+  // A Com. JOJO aparece no relatório também com vínculos ativos não exclusivos.
+  const isComJojo = [supplier.tradeName, supplier.corporateName].some((name) =>
+    /^(?:com\.?\s*|comercial\s+)jojo(?:\s|$)/i.test(name?.trim() ?? ""),
+  );
+
+  // 3. Busca produtos vinculados ao fornecedor conforme a regra do relatório.
   let targetProducts: TargetProduct[] = await db<TargetProduct[]>`
     SELECT
       p.id,
@@ -95,7 +100,7 @@ export async function loadSupplierBillingReport(
     FROM products p
     JOIN product_suppliers ps ON ps.product_id = p.id
     WHERE ps.supplier_id = ${supplierId}::uuid
-      AND ps.is_exclusive = true
+      AND (ps.is_exclusive = true OR ${isComJojo}::boolean)
       AND ps.active = true
       AND p.active = true
     ORDER BY p.erp_code ASC
