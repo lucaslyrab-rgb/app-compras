@@ -3,7 +3,7 @@ version: "3.9"
 services:
   web:
     # Atualizada automaticamente pelo workflow somente após build e scans aprovados.
-    image: ghcr.io/lucaslyrab-rgb/app-compras:sha-1a3df32a0ea0eab94a6d75c78e44fb5a21324ad9
+    image: ghcr.io/lucaslyrab-rgb/app-compras:sha-17cd521f4bc429f2fcb2f94548598f09b774d070
     networks:
       - externa
     secrets:
