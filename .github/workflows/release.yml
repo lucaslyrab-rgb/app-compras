@@ -79,11 +79,15 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=sha,prefix=sha-,format=long
+      - name: Daily Alpine package refresh key
+        id: apk
+        run: echo "refresh=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           load: true
           tags: app-compras:scan
+          build-args: APK_REFRESH=${{ steps.apk.outputs.refresh }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Scan image for HIGH/CRITICAL vulnerabilities
@@ -106,6 +110,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: APK_REFRESH=${{ steps.apk.outputs.refresh }}
           cache-from: type=gha
       - name: Promote immutable image in GitOps manifest
         env:
