@@ -290,6 +290,8 @@ export async function cancelStoreLossAsManager(input: {
 
 type LossManagementFilters = {
   storeId?: string | null;
+  /** Só os lançamentos de um item (ao abrir o item na visão agrupada). */
+  productId?: string | null;
   startDate?: string | null;
   endDate?: string | null;
   search?: string | null;
@@ -298,6 +300,7 @@ type LossManagementFilters = {
 function buildLossManagementConditions(sql: ReturnType<typeof database>["sql"], filters: LossManagementFilters) {
   return {
     storeCondition: filters.storeId ? sql`AND sl.store_id = ${filters.storeId}::uuid` : sql``,
+    productCondition: filters.productId ? sql`AND sl.product_id = ${filters.productId}::uuid` : sql``,
     startCondition: filters.startDate ? sql`AND sl.recorded_at::date >= ${filters.startDate}::date` : sql``,
     endCondition: filters.endDate ? sql`AND sl.recorded_at::date <= ${filters.endDate}::date` : sql``,
     searchCondition: filters.search
@@ -317,7 +320,7 @@ export async function queryLossesForManagement(
   pagination: { limit: number; offset?: number } = { limit: 50 }
 ): Promise<StoreLossRecord[]> {
   const { sql } = database();
-  const { storeCondition, startCondition, endCondition, searchCondition } = buildLossManagementConditions(sql, filters);
+  const { storeCondition, productCondition, startCondition, endCondition, searchCondition } = buildLossManagementConditions(sql, filters);
   const offset = pagination.offset ?? 0;
 
   const rows = await sql`
@@ -343,6 +346,7 @@ export async function queryLossesForManagement(
     LEFT JOIN users u ON u.id = sl.recorded_by
     WHERE sl.cancelled_at IS NULL
       ${storeCondition}
+      ${productCondition}
       ${startCondition}
       ${endCondition}
       ${searchCondition}

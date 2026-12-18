@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { requirePrincipal } from "@/modules/identity/session";
 import { hasPermission } from "@/modules/identity/domain";
 import { listStoresForFilters } from "@/modules/identity/repository";
-import { loadLossDashboardData } from "@/modules/purchasing/losses/dashboard-data";
+import { loadLossDashboardData, parseOpenItem } from "@/modules/purchasing/losses/dashboard-data";
 import { LossDashboardWorkspace, DEFAULT_LOSS_PAGE_SIZE, parseLossView } from "@/modules/purchasing/losses/loss-dashboard-workspace";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function GestorLossesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ storeId?: string; startDate?: string; endDate?: string; search?: string; limit?: string; ver?: string }>;
+  searchParams: Promise<{ storeId?: string; startDate?: string; endDate?: string; search?: string; limit?: string; ver?: string; item?: string }>;
 }) {
   const principal = await requirePrincipal();
 
@@ -30,9 +30,10 @@ export default async function GestorLossesPage({
 
   const pageSize = Number(params.limit) > 0 ? Number(params.limit) : DEFAULT_LOSS_PAGE_SIZE;
 
-  // Gestor e Comprador abrem na lista de lançamentos; a chave mostra por item.
-  const view = parseLossView(params.ver, "lancamentos");
-  const { kpis, totalMatching, losses, groups } = await loadLossDashboardData(filters, view, pageSize);
+  // Abre nas perdas agrupadas por item; a chave mostra cada lançamento.
+  const view = parseLossView(params.ver, "itens");
+  const openItem = parseOpenItem(params.item);
+  const { kpis, totalMatching, losses, groups, itemLosses } = await loadLossDashboardData(filters, view, pageSize, openItem);
 
   return (
     <LossDashboardWorkspace
@@ -45,8 +46,10 @@ export default async function GestorLossesPage({
       filters={filters}
       canCancel={hasPermission(principal, "perdas:excluir")}
       view={view}
-      defaultView="lancamentos"
+      defaultView="itens"
       groups={groups}
+      openItem={openItem}
+      itemLosses={itemLosses}
     />
   );
 }

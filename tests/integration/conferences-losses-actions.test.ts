@@ -654,6 +654,11 @@ integration("Fase 5: Ações e Serviços de Conferência de Entrega e Perdas", (
       // Filtro de busca e de loja valem também no agrupamento.
       expect((await groupLossesByProduct({ storeId: storeId1, search: "alface" })).map((g) => g.records)).toEqual([1]);
       expect(await groupLossesByProduct({ storeId: storeId1, endDate: "2000-01-01" })).toEqual([]);
+
+      // Ao abrir o item, só os lançamentos dele aparecem (mais recente primeiro).
+      const tomato = await queryLossesForManagement({ storeId: storeId1, productId: productId1 }, { limit: 50 });
+      expect(tomato.map((l) => l.quantity)).toEqual([1.25, 2.75]);
+      expect(tomato.every((l) => l.productId === productId1)).toBe(true);
     });
   });
 });

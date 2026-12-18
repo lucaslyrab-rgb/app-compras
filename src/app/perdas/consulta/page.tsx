@@ -4,7 +4,7 @@ import { StoreNavigation } from "@/components/store-navigation";
 import { requirePrincipal } from "@/modules/identity/session";
 import { hasPermission } from "@/modules/identity/domain";
 import { getStoreName } from "@/modules/ordering/repository";
-import { loadLossDashboardData } from "@/modules/purchasing/losses/dashboard-data";
+import { loadLossDashboardData, parseOpenItem } from "@/modules/purchasing/losses/dashboard-data";
 import { DEFAULT_LOSS_PAGE_SIZE, LossDashboardWorkspace, parseLossView } from "@/modules/purchasing/losses/loss-dashboard-workspace";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function StoreLossQueryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ startDate?: string; endDate?: string; search?: string; limit?: string; ver?: string }>;
+  searchParams: Promise<{ startDate?: string; endDate?: string; search?: string; limit?: string; ver?: string; item?: string }>;
 }) {
   const principal = await requirePrincipal();
   if (!hasPermission(principal, "loja:perdas") || !principal.storeId) redirect("/sem-acesso");
@@ -29,7 +29,8 @@ export default async function StoreLossQueryPage({
   const pageSize = Number(params.limit) > 0 ? Number(params.limit) : DEFAULT_LOSS_PAGE_SIZE;
   // A loja abre nas perdas agrupadas por item; a chave mostra cada lançamento.
   const view = parseLossView(params.ver, "itens");
-  const { kpis, totalMatching, losses, groups } = await loadLossDashboardData(filters, view, pageSize);
+  const openItem = parseOpenItem(params.item);
+  const { kpis, totalMatching, losses, groups, itemLosses } = await loadLossDashboardData(filters, view, pageSize, openItem);
 
   return (
     <div style={{ minHeight: "100vh", background: "#f8fafc", paddingBottom: 60 }}>
@@ -51,6 +52,8 @@ export default async function StoreLossQueryPage({
         view={view}
         defaultView="itens"
         groups={groups}
+        openItem={openItem}
+        itemLosses={itemLosses}
         storeScope={{ storeName }}
       />
     </div>

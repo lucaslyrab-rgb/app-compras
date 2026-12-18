@@ -1,0 +1,28 @@
+/* Consulta de perdas: no celular a visão por item cabe na tela; motivos e
+   data de cada lançamento aparecem ao abrir o item. */
+@media (max-width: 640px) {
+  .loss-group-optional {
+    display: none;
+  }
+  .loss-group-detail {
+    padding-left: 14px !important;
+  }
+}
+
+.loss-label-short {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .loss-group-table th,
+  .loss-group-table td {
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+  }
+  .loss-label-long {
+    display: none;
+  }
+  .loss-label-short {
+    display: inline;
+  }
+}
