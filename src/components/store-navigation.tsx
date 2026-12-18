@@ -18,6 +18,7 @@ export type StoreNavProps = {
 /** Nome da tela atual da loja, exibido no topo de forma informativa. */
 export function currentStoreModule(pathname: string): { icon: string; label: string } {
   if (pathname.startsWith("/conferencia")) return { icon: "⚖️", label: "Conferência de Entrega" };
+  if (pathname.startsWith("/perdas/consulta")) return { icon: "🔎", label: "Consulta de Perdas" };
   if (pathname.startsWith("/perdas")) return { icon: "🗑️", label: "Lançamento de Perdas" };
   if (pathname.startsWith("/historico")) return { icon: "📚", label: "Histórico de Pedidos" };
   if (pathname.startsWith("/inicio")) return { icon: "☰", label: "Início" };

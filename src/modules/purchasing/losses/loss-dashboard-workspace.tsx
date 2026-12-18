@@ -2,9 +2,19 @@ import Link from "next/link";
 import { ProductPhoto } from "@/components/product-photo";
 import { ManagerLossCancel } from "./manager-loss-cancel";
 import type { StoreLossRecord } from "./domain";
-import type { LossManagementKpis } from "./repository";
+import type { LossManagementKpis, LossProductGroup } from "./repository";
 
 export const DEFAULT_LOSS_PAGE_SIZE = 50;
+
+/** "itens": perdas agrupadas por produto; "lancamentos": cada lançamento. */
+export type LossView = "itens" | "lancamentos";
+
+export function parseLossView(raw: string | undefined, fallback: LossView): LossView {
+  return raw === "itens" || raw === "lancamentos" ? raw : fallback;
+}
+
+const formatDateTime = (value: string) =>
+  new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 const LOAD_MORE_STEP = 50;
 
 type StoreOption = {
@@ -17,6 +27,7 @@ type LossFilters = {
   startDate?: string;
   endDate?: string;
   search?: string;
+  view?: LossView;
 };
 
 function buildQuery(filters: LossFilters, extra: Record<string, string | number | undefined> = {}): string {
@@ -25,6 +36,7 @@ function buildQuery(filters: LossFilters, extra: Record<string, string | number 
   if (filters.startDate) params.set("startDate", filters.startDate);
   if (filters.endDate) params.set("endDate", filters.endDate);
   if (filters.search) params.set("search", filters.search);
+  if (filters.view) params.set("ver", filters.view);
   for (const [key, value] of Object.entries(extra)) {
     if (value !== undefined && value !== "") params.set(key, String(value));
   }
@@ -41,8 +53,19 @@ export function LossDashboardWorkspace({
   pageSize,
   filters,
   canCancel = false,
+  view,
+  defaultView,
+  groups,
+  storeScope,
 }: {
   canCancel?: boolean;
+  view: LossView;
+  /** Visão aberta sem o parâmetro "ver" na URL. */
+  defaultView: LossView;
+  /** Perdas agrupadas por item (só na visão "itens"). */
+  groups: LossProductGroup[] | null;
+  /** Consulta da própria loja: sem filtro nem ranking de lojas. */
+  storeScope?: { storeName: string };
   basePath: string;
   stores: StoreOption[];
   losses: StoreLossRecord[];
@@ -52,8 +75,15 @@ export function LossDashboardWorkspace({
   filters: LossFilters;
 }) {
   const hasActiveFilters = Boolean(filters.storeId || filters.startDate || filters.endDate || filters.search);
+  // A visão só vai para a URL quando difere da padrão desta tela.
+  const urlView = (target: LossView) => (target === defaultView ? undefined : target);
+  const queryFilters = { ...filters, view: urlView(view) };
   const hasMore = totalMatching > losses.length;
-  const loadMoreHref = `${basePath}${buildQuery(filters, { limit: pageSize + LOAD_MORE_STEP })}`;
+  const loadMoreHref = `${basePath}${buildQuery(queryFilters, { limit: pageSize + LOAD_MORE_STEP })}`;
+  const showAll = view === "lancamentos";
+  const toggleHref = `${basePath}${buildQuery({ ...filters, view: urlView(showAll ? "itens" : "lancamentos") })}`;
+  const showStore = !storeScope;
+  const entryColumns = (showStore ? 7 : 6) + (canCancel ? 1 : 0);
 
   return (
     <div style={{ maxWidth: 1200, margin: "0 auto", padding: "20px 16px" }}>
@@ -63,7 +93,9 @@ export function LossDashboardWorkspace({
           🗑️ Consulta de Perdas e Descarte FLV
         </h1>
         <p style={{ fontSize: 13, color: "#64748b", margin: "4px 0 0" }}>
-          Acompanhamento consolidado de quebras, avarias e descartes registrados pelas lojas.
+          {storeScope
+            ? `Quebras, avarias e descartes lançados pela ${storeScope.storeName}.`
+            : "Acompanhamento consolidado de quebras, avarias e descartes registrados pelas lojas."}
         </p>
       </div>
 
@@ -85,7 +117,8 @@ export function LossDashboardWorkspace({
           alignItems: "flex-end",
         }}
       >
-        <div style={{ minWidth: 180, flex: 1 }}>
+        {urlView(view) ? <input type="hidden" name="ver" value={view} /> : null}
+        {showStore ? <div style={{ minWidth: 180, flex: 1 }}>
           <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#475569", marginBottom: 4 }}>
             LOJA:
           </label>
@@ -108,7 +141,7 @@ export function LossDashboardWorkspace({
               </option>
             ))}
           </select>
-        </div>
+        </div> : null}
 
         <div style={{ minWidth: 140 }}>
           <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#475569", marginBottom: 4 }}>
@@ -156,7 +189,7 @@ export function LossDashboardWorkspace({
         </button>
 
         {hasActiveFilters && (
-          <Link href={basePath} className="btn btn--secondary" style={{ fontSize: 12, padding: "8px 12px", minHeight: 36, borderRadius: 6, textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
+          <Link href={`${basePath}${buildQuery({ view: urlView(view) })}`} className="btn btn--secondary" style={{ fontSize: 12, padding: "8px 12px", minHeight: 36, borderRadius: 6, textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
             Limpar Filtros
           </Link>
         )}
@@ -177,7 +210,7 @@ export function LossDashboardWorkspace({
           <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>{kpis.totalRecords} lançamentos registrados</div>
         </div>
 
-        {(["KG", "UND"] as const).map((unit) => (
+        {showStore && (["KG", "UND"] as const).map((unit) => (
           <div key={`store-${unit}`} style={{ background: "#ffffff", borderRadius: 10, padding: 16, border: "1px solid #e2e8f0", borderLeft: "5px solid #0284c7", boxShadow: "0 1px 2px rgba(0,0,0,0.04)" }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b" }}>LOJA COM MAIOR VOLUME ({unit})</div>
             <div style={{ fontSize: 17, fontWeight: 800, color: "#0f172a", marginTop: 4 }}>
@@ -202,14 +235,96 @@ export function LossDashboardWorkspace({
         ))}
       </div>
 
-      {/* Tabela Analítica de Lançamentos (página atual) */}
+      {/* Chave entre a visão por item e todos os lançamentos */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 10 }}>
+        <h2 style={{ fontSize: 15, fontWeight: 800, color: "#0f172a", margin: 0 }}>
+          {showAll ? "Todos os lançamentos" : "Perdas por item"}
+        </h2>
+        <Link
+          href={toggleHref}
+          role="switch"
+          aria-checked={showAll}
+          className="loss-view-switch"
+          style={{ display: "inline-flex", alignItems: "center", gap: 10, textDecoration: "none", color: "#0f172a", fontSize: 13, fontWeight: 700 }}
+        >
+          <span
+            aria-hidden="true"
+            style={{ position: "relative", width: 40, height: 22, borderRadius: 999, background: showAll ? "#006b4f" : "#cbd5e1", transition: "background 0.15s" }}
+          >
+            <span style={{ position: "absolute", top: 3, left: showAll ? 21 : 3, width: 16, height: 16, borderRadius: "50%", background: "#ffffff", boxShadow: "0 1px 2px rgba(0,0,0,0.25)", transition: "left 0.15s" }} />
+          </span>
+          Ver todos os lançamentos
+        </Link>
+      </div>
+
+      {!showAll ? (
+        <div style={{ background: "#ffffff", borderRadius: 12, border: "1px solid #cbd5e1", overflow: "hidden", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+              <thead>
+                <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+                  <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569" }}>PRODUTO</th>
+                  <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569", textAlign: "right" }}>TOTAL</th>
+                  <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569", textAlign: "right" }}>LANÇAMENTOS</th>
+                  {showStore ? <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569", textAlign: "right" }}>LOJAS</th> : null}
+                  <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569" }}>MOTIVOS</th>
+                  <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569" }}>ÚLTIMO</th>
+                </tr>
+              </thead>
+              <tbody>
+                {!groups || groups.length === 0 ? (
+                  <tr>
+                    <td colSpan={showStore ? 6 : 5} style={{ padding: 32, textAlign: "center", color: "#64748b" }}>
+                      Nenhum registro de perda encontrado para os filtros selecionados.
+                    </td>
+                  </tr>
+                ) : (
+                  groups.map((group) => (
+                    <tr key={group.productId} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                      <td style={{ padding: "10px 14px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          <ProductPhoto productId={group.productId} name={group.productName} photoKey={group.photoKey} photoUpdatedAt={group.photoUpdatedAt} size="sm" />
+                          <div>
+                            <span style={{ fontSize: 11, fontWeight: 700, color: "#64748b" }}>[{group.erpCode}]</span>{" "}
+                            <span style={{ fontWeight: 700, color: "#0f172a" }}>{group.productName}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td style={{ padding: "10px 14px", textAlign: "right", fontWeight: 800, color: "#991b1b", whiteSpace: "nowrap" }}>
+                        - {group.totals.formatted}
+                      </td>
+                      <td style={{ padding: "10px 14px", textAlign: "right", color: "#334155" }}>{group.records}</td>
+                      {showStore ? <td style={{ padding: "10px 14px", textAlign: "right", color: "#334155" }}>{group.stores}</td> : null}
+                      <td style={{ padding: "10px 14px" }}>
+                        <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                          {group.reasons.map((reason) => (
+                            <span key={reason} style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 4, background: "#fee2e2", color: "#991b1b", whiteSpace: "nowrap" }}>
+                              {reason}
+                            </span>
+                          ))}
+                        </span>
+                      </td>
+                      <td style={{ padding: "10px 14px", whiteSpace: "nowrap", color: "#334155" }}>{formatDateTime(group.lastRecordedAt)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          {groups && groups.length > 0 ? (
+            <div style={{ padding: "12px 14px", borderTop: "1px solid #e2e8f0", fontSize: 12, color: "#64748b" }}>
+              {groups.length} {groups.length === 1 ? "item" : "itens"} em {kpis.totalRecords} lançamento(s) no período filtrado.
+            </div>
+          ) : null}
+        </div>
+      ) : (
       <div style={{ background: "#ffffff", borderRadius: 12, border: "1px solid #cbd5e1", overflow: "hidden", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
             <thead>
               <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
                 <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569" }}>DATA / HORA</th>
-                <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569" }}>LOJA</th>
+                {showStore ? <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569" }}>LOJA</th> : null}
                 <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569" }}>PRODUTO</th>
                 <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569", textAlign: "right" }}>QUANTIDADE</th>
                 <th style={{ padding: "12px 14px", fontWeight: 700, color: "#475569" }}>MOTIVO</th>
@@ -221,7 +336,7 @@ export function LossDashboardWorkspace({
             <tbody>
               {losses.length === 0 ? (
                 <tr>
-                  <td colSpan={canCancel ? 8 : 7} style={{ padding: 32, textAlign: "center", color: "#64748b" }}>
+                  <td colSpan={entryColumns} style={{ padding: 32, textAlign: "center", color: "#64748b" }}>
                     Nenhum registro de perda encontrado para os filtros selecionados.
                   </td>
                 </tr>
@@ -229,9 +344,9 @@ export function LossDashboardWorkspace({
                 losses.map((loss) => (
                   <tr key={loss.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                     <td style={{ padding: "10px 14px", whiteSpace: "nowrap", color: "#334155" }}>
-                      {new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(loss.recordedAt))}
+                      {formatDateTime(loss.recordedAt)}
                     </td>
-                    <td style={{ padding: "10px 14px", fontWeight: 700, color: "#0f172a", whiteSpace: "nowrap" }}>{loss.storeName}</td>
+                    {showStore ? <td style={{ padding: "10px 14px", fontWeight: 700, color: "#0f172a", whiteSpace: "nowrap" }}>{loss.storeName}</td> : null}
                     <td style={{ padding: "10px 14px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         <ProductPhoto productId={loss.productId} name={loss.productName} photoKey={loss.photoKey} photoUpdatedAt={loss.photoUpdatedAt} size="sm" />
@@ -276,6 +391,7 @@ export function LossDashboardWorkspace({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

@@ -490,3 +490,80 @@ export async function aggregateLossesForManagement(filters: LossManagementFilter
     totalRecords: totalsRow?.total_records ?? 0,
   };
 }
+
+export type LossProductGroup = {
+  productId: string;
+  erpCode: number;
+  productName: string;
+  photoKey: string | null;
+  photoUpdatedAt: string | null;
+  totals: { kg: number; und: number; formatted: string };
+  records: number;
+  stores: number;
+  reasons: string[];
+  lastRecordedAt: string;
+};
+
+/**
+ * Perdas agrupadas por item sobre TODO o período filtrado (sem paginação):
+ * total por unidade, quantidade de lançamentos, lojas e motivos de cada produto.
+ * Ordena pelo maior volume (KG, depois UND).
+ */
+export async function groupLossesByProduct(filters: LossManagementFilters): Promise<LossProductGroup[]> {
+  const { sql } = database();
+  const { storeCondition, startCondition, endCondition, searchCondition } = buildLossManagementConditions(sql, filters);
+
+  const rows = await sql<{
+    product_id: string;
+    erp_code: number;
+    product_name: string;
+    photo_key: string | null;
+    photo_updated_at: string | null;
+    kg_total: number;
+    und_total: number;
+    records: number;
+    stores: number;
+    reasons: string[];
+    last_recorded_at: string;
+  }[]>`
+    SELECT
+      p.id AS product_id,
+      p.erp_code,
+      p.name AS product_name,
+      p.photo_key,
+      p.photo_updated_at::text AS photo_updated_at,
+      COALESCE(SUM(sl.quantity) FILTER (WHERE upper(sl.unit) NOT IN ('UND', 'UN', 'UNIDADE')), 0)::float AS kg_total,
+      COALESCE(SUM(sl.quantity) FILTER (WHERE upper(sl.unit) IN ('UND', 'UN', 'UNIDADE')), 0)::float AS und_total,
+      count(*)::int AS records,
+      count(DISTINCT sl.store_id)::int AS stores,
+      array_agg(DISTINCT sl.reason ORDER BY sl.reason) AS reasons,
+      max(sl.recorded_at)::text AS last_recorded_at
+    FROM store_loss_records sl
+    INNER JOIN stores s ON s.id = sl.store_id
+    INNER JOIN products p ON p.id = sl.product_id
+    WHERE sl.cancelled_at IS NULL
+      ${storeCondition}
+      ${startCondition}
+      ${endCondition}
+      ${searchCondition}
+    GROUP BY p.id, p.erp_code, p.name, p.photo_key, p.photo_updated_at
+    ORDER BY kg_total DESC, und_total DESC, p.name
+  `;
+
+  return rows.map((r) => {
+    const kg = Math.round(r.kg_total * 100) / 100;
+    const und = Math.round(r.und_total * 100) / 100;
+    return {
+      productId: r.product_id,
+      erpCode: r.erp_code,
+      productName: r.product_name,
+      photoKey: r.photo_key,
+      photoUpdatedAt: r.photo_updated_at,
+      totals: { kg, und, formatted: formatUnitTotals({ kg, und }) },
+      records: r.records,
+      stores: r.stores,
+      reasons: r.reasons,
+      lastRecordedAt: r.last_recorded_at,
+    };
+  });
+}
