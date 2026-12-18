@@ -753,8 +753,6 @@
 }
 
 @media print {
-  .ops-sidebar, .ops-mobile-header { display: none !important; }
-  .ops-content { margin: 0 !important; padding: 0 !important; }
   .pricing-print-report { max-width: none; padding: 0; }
   .pricing-print-report thead { display: table-header-group; }
   .pricing-print-report tr { break-inside: avoid; }

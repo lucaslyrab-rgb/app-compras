@@ -33,3 +33,10 @@
   .ops-close { display: block; }
   .ops-backdrop { position: fixed; inset: 0; z-index: 39; display: block; width: 100%; height: 100%; border: 0; background: rgb(8 28 34 / 48%); }
 }
+
+/* Menu e barra do app não saem no papel em nenhuma tela (antes só nas telas do Gestor;
+   no faturamento do Comprador a barra do layout de celular aparecia na folha A4). */
+@media print {
+  .ops-sidebar, .ops-mobile-header, .ops-backdrop { display: none !important; }
+  .ops-content { margin: 0 !important; padding: 0 !important; }
+}
