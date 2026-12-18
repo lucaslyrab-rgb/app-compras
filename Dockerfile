@@ -19,7 +19,10 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0
 # Aplica as correções de segurança publicadas para os pacotes do Alpine
 # (ex.: musl e zlib em 06/11/2026) sem esperar uma nova imagem do Node.
-RUN apk upgrade --no-cache
+# APK_REFRESH muda a cada dia no release e impede que o cache do build
+# reaproveite um apk upgrade antigo (ex.: busybox em 18/12/2026).
+ARG APK_REFRESH
+RUN echo "apk refresh: ${APK_REFRESH}" && apk upgrade --no-cache
 RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
