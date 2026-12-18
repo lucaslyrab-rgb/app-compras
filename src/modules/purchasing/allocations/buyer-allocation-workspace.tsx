@@ -2114,7 +2114,7 @@ export function BuyerAllocationWorkspace({
                           ...p.boxWeight,
                           kg: saved.weightKg,
                           source: "CYCLE",
-                          ...(saved.savedAsDefault ? { defaultKg: saved.weightKg, defaultSource: "SUPPLIER" as const } : {}),
+                          ...(saved.savedAsDefault && p.boxWeight.defaultSource !== "PURCHASE" ? { defaultKg: saved.weightKg, defaultSource: "SUPPLIER" as const } : {}),
                         },
                       }
                     : p,

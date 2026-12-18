@@ -49,6 +49,8 @@ export const products = pgTable("products", {
   exclusiveSupplier: boolean("exclusive_supplier").notNull().default(false),
   /** Seção "Embalados": aparece depois dos demais produtos nas listas operacionais. */
   isPackaged: boolean("is_packaged").notNull().default(false),
+  /** Peso da caixa varia de uma compra para outra: o comprador confirma no Lançamento de Custos. */
+  variableBoxWeight: boolean("variable_box_weight").notNull().default(false),
   active: boolean("active").notNull().default(true),
   version: integer("version").notNull().default(1),
   photoKey: text("photo_key"),
@@ -128,6 +130,8 @@ export const purchaseCycleProductCosts = pgTable("purchase_cycle_product_costs",
   purchaseCycleDate: date("purchase_cycle_date").notNull(),
   cost: numeric("cost", { precision: 12, scale: 2 }),
   costIsUnit: boolean("cost_is_unit").notNull().default(false),
+  /** Peso da caixa desta compra (kg); a Precificação usa no lugar da conversão do produto. */
+  boxWeightKg: numeric("box_weight_kg", { precision: 12, scale: 3 }),
   purchased: boolean("purchased").notNull().default(false),
   purchasedAt: timestamp("purchased_at", { withTimezone: true }),
   updatedBy: uuid("updated_by").notNull().references(() => users.id, { onDelete: "restrict" }),
@@ -141,7 +145,8 @@ export const purchaseCycleProductCosts = pgTable("purchase_cycle_product_costs",
   check("purchase_cycle_product_costs_cost_check", sql`${table.cost} IS NULL OR (${table.cost} > 0 AND ${table.cost} <= 99999999.99)`),
   check("purchase_cycle_product_costs_purchased_cost_check", sql`NOT ${table.purchased} OR ${table.cost} IS NOT NULL`),
   check("purchase_cycle_product_costs_purchased_at_check", sql`(${table.purchased} AND ${table.purchasedAt} IS NOT NULL) OR (NOT ${table.purchased} AND ${table.purchasedAt} IS NULL)`),
-  check("purchase_cycle_product_costs_version_check", sql`${table.version} > 0`)
+  check("purchase_cycle_product_costs_version_check", sql`${table.version} > 0`),
+  check("purchase_cycle_product_costs_box_weight_check", sql`${table.boxWeightKg} IS NULL OR (${table.boxWeightKg} > 0 AND ${table.boxWeightKg} <= 9999)`)
 ]);
 
 export const productPricingParameters = pgTable("product_pricing_parameters", {

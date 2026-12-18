@@ -26,9 +26,11 @@ export function BoxWeightChip({
         ? info.defaultKg
           ? `padrão ${formatBoxKg(info.defaultKg)} kg`
           : "nesta compra"
-        : info.source === "SUPPLIER"
-          ? "padrão do fornecedor"
-          : null;
+        : info.source === "PURCHASE"
+          ? "peso dos custos"
+          : info.source === "SUPPLIER"
+            ? "padrão do fornecedor"
+            : null;
   const className = `dst-box-weight${changed || info.kg === null ? " dst-box-weight--changed" : ""}`;
   const content = (
     <>
@@ -79,7 +81,7 @@ export function BoxWeightSheet({
   const [pending, startTransition] = useTransition();
   const [, month, day] = cycleDate.split("-");
   const shortcuts = [
-    info.defaultKg ? { kg: info.defaultKg, label: info.defaultSource === "SUPPLIER" ? "padrão do fornecedor" : "padrão" } : null,
+    info.defaultKg ? { kg: info.defaultKg, label: info.defaultSource === "PURCHASE" ? "peso dos custos" : info.defaultSource === "SUPPLIER" ? "padrão do fornecedor" : "padrão" } : null,
     info.lastKg && info.lastKg !== info.defaultKg ? { kg: info.lastKg, label: "última compra" } : null,
   ].filter((item): item is { kg: string; label: string } => item !== null);
 

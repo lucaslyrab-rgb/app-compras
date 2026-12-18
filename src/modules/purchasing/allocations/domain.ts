@@ -140,16 +140,17 @@ export type StoreAllocationData = {
 };
 
 /** De onde veio o peso da caixa usado numa compra. */
-export type BoxWeightSource = "CYCLE" | "SUPPLIER" | "PRODUCT";
+/** PURCHASE: peso confirmado no lançamento de custos do ciclo (vale para todos os fornecedores). */
+export type BoxWeightSource = "CYCLE" | "PURCHASE" | "SUPPLIER" | "PRODUCT";
 
 /** Peso da caixa de um produto para o fornecedor na compra (v1.6). */
 export type BoxWeightInfo = {
   /** Peso que vale nesta compra (kg), ou null se não há nenhuma referência. */
   kg: string | null;
   source: BoxWeightSource | null;
-  /** Padrão sem o ajuste da compra: do fornecedor, ou a conversão do produto. */
+  /** Padrão sem o ajuste do fornecedor: peso dos custos, do fornecedor ou a conversão do produto. */
   defaultKg: string | null;
-  defaultSource: "SUPPLIER" | "PRODUCT" | null;
+  defaultSource: "PURCHASE" | "SUPPLIER" | "PRODUCT" | null;
   /** Peso informado na compra anterior deste produto com este fornecedor. */
   lastKg: string | null;
   /** Há vínculo ativo produto × fornecedor (onde o padrão do fornecedor fica salvo). */
@@ -165,22 +166,25 @@ const positive = (value: string | number | null | undefined): number | null => {
 const kgText = (value: number) => String(Math.round(value * 1000) / 1000);
 
 /**
- * Peso da caixa: o informado na compra vale primeiro; depois o padrão do
- * fornecedor; por fim a conversão do produto.
+ * Peso da caixa: o informado na compra do fornecedor vale primeiro; depois o
+ * peso confirmado no lançamento de custos; depois o padrão do fornecedor; por
+ * fim a conversão do produto.
  */
 export function resolveBoxWeight(input: {
   cycleKg?: string | number | null;
+  purchaseKg?: string | number | null;
   supplierKg?: string | number | null;
   productKg?: string | number | null;
   lastKg?: string | number | null;
   supplierLinked?: boolean;
 }): BoxWeightInfo {
   const cycle = positive(input.cycleKg);
+  const purchase = positive(input.purchaseKg);
   const supplier = positive(input.supplierKg);
   const product = positive(input.productKg);
   const last = positive(input.lastKg);
-  const defaultKg = supplier ?? product;
-  const defaultSource = supplier !== null ? "SUPPLIER" : product !== null ? "PRODUCT" : null;
+  const defaultKg = purchase ?? supplier ?? product;
+  const defaultSource = purchase !== null ? "PURCHASE" : supplier !== null ? "SUPPLIER" : product !== null ? "PRODUCT" : null;
   const kg = cycle ?? defaultKg;
   return {
     kg: kg === null ? null : kgText(kg),

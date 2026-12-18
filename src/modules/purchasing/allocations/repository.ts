@@ -1272,15 +1272,18 @@ export async function readBuyerAllocationWorkspace(
       });
 
       // Peso da caixa: o da compra, o padrão do fornecedor e o da compra anterior (v1.6)
-      const boxWeightRows = await sql<{ product_id: string; cycle_kg: string | null; supplier_kg: string | null; linked: boolean; last_kg: string | null }[]>`
+      const boxWeightRows = await sql<{ product_id: string; cycle_kg: string | null; purchase_kg: string | null; supplier_kg: string | null; linked: boolean; last_kg: string | null }[]>`
         SELECT p.id AS product_id,
           cw.box_weight_kg::text AS cycle_kg,
+          pc.box_weight_kg::text AS purchase_kg,
           ps.box_weight_kg::text AS supplier_kg,
           (ps.id IS NOT NULL) AS linked,
           lw.box_weight_kg::text AS last_kg
         FROM unnest(${[...targetProductIds]}::uuid[]) AS p(id)
         LEFT JOIN purchase_cycle_box_weights cw
           ON cw.purchase_cycle_date = ${cycleDate}::date AND cw.product_id = p.id AND cw.supplier_id = ${resolvedSupplierId}::uuid
+        LEFT JOIN purchase_cycle_product_costs pc
+          ON pc.purchase_cycle_date = ${cycleDate}::date AND pc.product_id = p.id
         LEFT JOIN product_suppliers ps
           ON ps.product_id = p.id AND ps.supplier_id = ${resolvedSupplierId}::uuid AND ps.active
         LEFT JOIN LATERAL (
@@ -1431,6 +1434,7 @@ export async function readBuyerAllocationWorkspace(
           boxWeight: boxWeightApplies(prod.purchase_format, prod.sale_unit)
             ? resolveBoxWeight({
                 cycleKg: boxWeightByProduct.get(prod.id)?.cycle_kg,
+                purchaseKg: boxWeightByProduct.get(prod.id)?.purchase_kg,
                 supplierKg: boxWeightByProduct.get(prod.id)?.supplier_kg,
                 productKg: prod.conversion_quantity,
                 lastKg: boxWeightByProduct.get(prod.id)?.last_kg,
@@ -2187,6 +2191,8 @@ export async function saveSupplierAllocations(
                 (SELECT cw.box_weight_kg FROM purchase_cycle_box_weights cw
                   WHERE cw.purchase_cycle_date = ${input.cycleDate}::date
                     AND cw.product_id = ${prodRow.id}::uuid AND cw.supplier_id = ${input.supplierId}::uuid),
+                (SELECT pc.box_weight_kg FROM purchase_cycle_product_costs pc
+                  WHERE pc.purchase_cycle_date = ${input.cycleDate}::date AND pc.product_id = ${prodRow.id}::uuid),
                 (SELECT ps.box_weight_kg FROM product_suppliers ps
                   WHERE ps.product_id = ${prodRow.id}::uuid AND ps.supplier_id = ${input.supplierId}::uuid AND ps.active),
                 ${prodRow.conversion_quantity ? Number(prodRow.conversion_quantity).toFixed(3) : null}::numeric
@@ -2195,6 +2201,9 @@ export async function saveSupplierAllocations(
                 WHEN EXISTS (SELECT 1 FROM purchase_cycle_box_weights cw
                   WHERE cw.purchase_cycle_date = ${input.cycleDate}::date
                     AND cw.product_id = ${prodRow.id}::uuid AND cw.supplier_id = ${input.supplierId}::uuid) THEN 'CYCLE_BOX_WEIGHT'
+                WHEN EXISTS (SELECT 1 FROM purchase_cycle_product_costs pc
+                  WHERE pc.purchase_cycle_date = ${input.cycleDate}::date AND pc.product_id = ${prodRow.id}::uuid
+                    AND pc.box_weight_kg IS NOT NULL) THEN 'PURCHASE_BOX_WEIGHT'
                 WHEN EXISTS (SELECT 1 FROM product_suppliers ps
                   WHERE ps.product_id = ${prodRow.id}::uuid AND ps.supplier_id = ${input.supplierId}::uuid
                     AND ps.active AND ps.box_weight_kg IS NOT NULL) THEN 'SUPPLIER_BOX_WEIGHT'

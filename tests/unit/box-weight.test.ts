@@ -12,6 +12,16 @@ describe("peso da caixa por compra", () => {
     expect(resolveBoxWeight({ productKg: "0" })).toMatchObject({ kg: null, source: null });
   });
 
+  it("o peso confirmado nos custos vem antes do padrão do fornecedor e do cadastro", () => {
+    expect(resolveBoxWeight({ purchaseKg: "16.5", supplierKg: "20", productKg: "18" })).toMatchObject({
+      kg: "16.5", source: "PURCHASE", defaultKg: "16.5", defaultSource: "PURCHASE",
+    });
+    // O ajuste do fornecedor na Destinação continua valendo por cima.
+    expect(resolveBoxWeight({ cycleKg: "15", purchaseKg: "16.5", supplierKg: "20" })).toMatchObject({
+      kg: "15", source: "CYCLE", defaultKg: "16.5", defaultSource: "PURCHASE",
+    });
+  });
+
   it("só se aplica a produto comprado em caixa e vendido em KG", () => {
     expect(boxWeightApplies("CX", "KG")).toBe(true);
     expect(boxWeightApplies("sc", " kg ")).toBe(true);

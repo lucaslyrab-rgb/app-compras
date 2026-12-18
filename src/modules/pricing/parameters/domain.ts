@@ -23,6 +23,8 @@ export type PricingProduct = {
   exclusiveSupplier: boolean;
   /** Seção "Embalados" nas listas operacionais. */
   isPackaged?: boolean;
+  /** Caixa com peso que muda de compra para compra: o comprador confirma o peso em Custos. */
+  variableBoxWeight?: boolean;
   active: boolean;
   productVersion: number;
   photoKey: string | null;

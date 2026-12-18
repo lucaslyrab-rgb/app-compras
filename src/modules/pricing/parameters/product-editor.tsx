@@ -27,6 +27,7 @@ export function ProductPricingEditor({ product, settings, onSaved, onCreated, on
   const [purchaseFormat, setPurchaseFormat] = useState(product?.purchaseFormat ?? "CX");
   const [exclusiveSupplier, setExclusiveSupplier] = useState(product?.exclusiveSupplier ?? false);
   const [isPackaged, setIsPackaged] = useState(product?.isPackaged ?? false);
+  const [variableBoxWeight, setVariableBoxWeight] = useState(product?.variableBoxWeight ?? false);
   const [saleUnit, setSaleUnit] = useState(product?.saleUnit ?? "KG");
   const [conversion, setConversion] = useState(product ? formatPricingNumber(product.conversionQuantity) : "1");
   const [loss, setLoss] = useState(product ? formatPricingNumber(product.beneficiationLossPercent) : "0");
@@ -54,6 +55,7 @@ export function ProductPricingEditor({ product, settings, onSaved, onCreated, on
     setPurchaseFormat(current.purchaseFormat);
     setExclusiveSupplier(current.exclusiveSupplier);
     setIsPackaged(current.isPackaged ?? false);
+    setVariableBoxWeight(current.variableBoxWeight ?? false);
     setSaleUnit(current.saleUnit);
     setConversion(formatPricingNumber(current.conversionQuantity));
     setLoss(formatPricingNumber(current.beneficiationLossPercent));
@@ -189,6 +191,7 @@ export function ProductPricingEditor({ product, settings, onSaved, onCreated, on
         purchaseFormat: purchaseFormat.trim(),
         exclusiveSupplier,
         isPackaged,
+        variableBoxWeight,
         saleUnit: saleUnit.trim(),
         conversionQuantity: conversion,
         beneficiationLossPercent: loss,
@@ -224,6 +227,7 @@ export function ProductPricingEditor({ product, settings, onSaved, onCreated, on
       catalogUnit !== product.catalogUnit ||
       purchaseFormat !== product.purchaseFormat ||
       isPackaged !== (product.isPackaged ?? false) ||
+      variableBoxWeight !== (product.variableBoxWeight ?? false) ||
       saleUnit !== product.saleUnit ||
       conversion !== formatPricingNumber(product.conversionQuantity) ||
       loss !== formatPricingNumber(product.beneficiationLossPercent) ||
@@ -371,6 +375,19 @@ export function ProductPricingEditor({ product, settings, onSaved, onCreated, on
           <span>
             Embalado (seção Embalados)
             <small className="manager-check__hint">Aparece no fim das listas de Pedido, Consolidado, Custos, Destinação, Conferência, Perdas e Fechamento.</small>
+          </span>
+        </label>
+        <label className="manager-check" htmlFor="product-variable-box-weight">
+          <input
+            id="product-variable-box-weight"
+            name="variableBoxWeight"
+            type="checkbox"
+            checked={variableBoxWeight}
+            onChange={(event) => setVariableBoxWeight(event.target.checked)}
+          />
+          <span>
+            Peso variável da caixa
+            <small className="manager-check__hint">A caixa muda de peso de uma compra para outra (ex.: goiaba, maçã argentina). O comprador confirma o peso no Lançamento de Custos antes de marcar como comprado, e a precificação usa esse peso. Vale para produto comprado em caixa e vendido em KG.</small>
           </span>
         </label>
         {product ? <p className="manager-editor__note">Fornecedor exclusivo é marcado na aba <strong>Fornecedores</strong>.</p> : null}
