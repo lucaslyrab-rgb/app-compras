@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useActionState, useMemo, useState } from "react";
 import { ProductPhoto } from "@/components/product-photo";
 import { StoreNavigation } from "@/components/store-navigation";
@@ -100,13 +102,22 @@ export function StoreLossWorkspace({
 
       <main style={{ maxWidth: 800, margin: "0 auto", padding: "16px 12px" }}>
         {/* Banner do Módulo */}
-        <div style={{ marginBottom: 14 }}>
-          <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0, color: "#0f172a" }}>
-            Lançamento de Perdas e Descartes
-          </h2>
-          <p style={{ fontSize: 13, color: "#64748b", margin: "2px 0 0" }}>
-            Registre as quebras do dia para controle e auditoria do hortifrúti.
-          </p>
+        <div style={{ marginBottom: 14, display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0, color: "#0f172a" }}>
+              Lançamento de Perdas e Descartes
+            </h2>
+            <p style={{ fontSize: 13, color: "#64748b", margin: "2px 0 0" }}>
+              Registre as quebras do dia para controle e auditoria do hortifrúti.
+            </p>
+          </div>
+          <Link
+            href="/perdas/consulta"
+            className="btn btn--secondary"
+            style={{ fontSize: 13, padding: "8px 14px", minHeight: 38, borderRadius: 8, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700 }}
+          >
+            🔎 Consultar perdas
+          </Link>
         </div>
 
         {/* Feedback flutuante */}

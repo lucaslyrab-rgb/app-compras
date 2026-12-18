@@ -18,6 +18,7 @@ import {
   listTodayLossesForStore,
   queryLossesForManagement,
   aggregateLossesForManagement,
+  groupLossesByProduct,
 } from "../../src/modules/purchasing/losses/repository";
 import { ConferenceValidationError } from "../../src/modules/purchasing/conferences/domain";
 
@@ -628,6 +629,36 @@ integration("Fase 5: Ações e Serviços de Conferência de Entrega e Perdas", (
       expect(kpis.topStoreByUnit.UND?.total).toBe(6);
       expect(kpis.topProductByUnit.KG?.productName).toBe("Tomate Débora Extra");
       expect(kpis.topProductByUnit.UND?.productName).toBe("Alface Crespa Hidropônica");
+    });
+
+    it("agrupa as perdas por item no período inteiro, ignorando cancelados", async () => {
+      await recordStoreLoss({
+        storeId: storeId1,
+        productId: productId1,
+        quantity: 1.25,
+        unit: "KG",
+        reason: "Maduro / Passado",
+        userId: userId1,
+      });
+
+      const groups = await groupLossesByProduct({ storeId: storeId1 });
+      expect(groups.map((g) => g.productName)).toEqual(["Tomate Débora Extra", "Alface Crespa Hidropônica"]);
+      expect(groups[0]).toMatchObject({
+        totals: { kg: 4, und: 0, formatted: "4.00 KG" },
+        records: 2,
+        stores: 1,
+        reasons: ["Maduro / Passado", "Quebra Interna / Manuseio"],
+      });
+      expect(groups[1]).toMatchObject({ totals: { kg: 0, und: 6, formatted: "6 UND" }, records: 1 });
+
+      // Filtro de busca e de loja valem também no agrupamento.
+      expect((await groupLossesByProduct({ storeId: storeId1, search: "alface" })).map((g) => g.records)).toEqual([1]);
+      expect(await groupLossesByProduct({ storeId: storeId1, endDate: "2000-01-01" })).toEqual([]);
+
+      // Ao abrir o item, só os lançamentos dele aparecem (mais recente primeiro).
+      const tomato = await queryLossesForManagement({ storeId: storeId1, productId: productId1 }, { limit: 50 });
+      expect(tomato.map((l) => l.quantity)).toEqual([1.25, 2.75]);
+      expect(tomato.every((l) => l.productId === productId1)).toBe(true);
     });
   });
 });

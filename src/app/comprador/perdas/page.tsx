@@ -2,15 +2,15 @@ import { redirect } from "next/navigation";
 import { requirePrincipal } from "@/modules/identity/session";
 import { hasPermission } from "@/modules/identity/domain";
 import { listStoresForFilters } from "@/modules/identity/repository";
-import { queryLossesForManagement, countLossesForManagement, aggregateLossesForManagement } from "@/modules/purchasing/losses/repository";
-import { LossDashboardWorkspace, DEFAULT_LOSS_PAGE_SIZE } from "@/modules/purchasing/losses/loss-dashboard-workspace";
+import { loadLossDashboardData, parseOpenItem } from "@/modules/purchasing/losses/dashboard-data";
+import { LossDashboardWorkspace, DEFAULT_LOSS_PAGE_SIZE, parseLossView } from "@/modules/purchasing/losses/loss-dashboard-workspace";
 
 export const dynamic = "force-dynamic";
 
 export default async function CompradorLossesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ storeId?: string; startDate?: string; endDate?: string; search?: string; limit?: string }>;
+  searchParams: Promise<{ storeId?: string; startDate?: string; endDate?: string; search?: string; limit?: string; ver?: string; item?: string }>;
 }) {
   const principal = await requirePrincipal();
 
@@ -30,13 +30,10 @@ export default async function CompradorLossesPage({
 
   const pageSize = Number(params.limit) > 0 ? Number(params.limit) : DEFAULT_LOSS_PAGE_SIZE;
 
-  // KPIs e total são calculados no banco sobre TODO o período filtrado, nunca sobre
-  // a página exibida; a lista da tabela é paginada separadamente (LIMIT/OFFSET).
-  const [kpis, totalMatching, losses] = await Promise.all([
-    aggregateLossesForManagement(filters),
-    countLossesForManagement(filters),
-    queryLossesForManagement(filters, { limit: pageSize }),
-  ]);
+  // Abre nas perdas agrupadas por item; a chave mostra cada lançamento.
+  const view = parseLossView(params.ver, "itens");
+  const openItem = parseOpenItem(params.item);
+  const { kpis, totalMatching, losses, groups, itemLosses } = await loadLossDashboardData(filters, view, pageSize, openItem);
 
   return (
     <LossDashboardWorkspace
@@ -48,6 +45,11 @@ export default async function CompradorLossesPage({
       pageSize={pageSize}
       filters={filters}
       canCancel={hasPermission(principal, "perdas:excluir")}
+      view={view}
+      defaultView="itens"
+      groups={groups}
+      openItem={openItem}
+      itemLosses={itemLosses}
     />
   );
 }
