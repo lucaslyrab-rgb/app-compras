@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { database } from "@/db/client";
 import { sessions, stores, users } from "@/db/schema";
 import { recordAudit } from "./audit";
@@ -44,9 +44,15 @@ export type ActiveStoreOption = {
   slug: string;
 };
 
+// Usuário de loja só entra enquanto a loja estiver ativa (ex.: Balneário, fechada em 12/2026).
+const userStoreIsActive = or(isNull(users.storeId), eq(stores.active, true));
+
 export async function authenticate(email: string, password: string) {
   const normalized = email.trim().toLowerCase();
-  const [user] = await database().db.select().from(users).where(and(eq(users.email, normalized), eq(users.active, true))).limit(1);
+  const [row] = await database().db.select({ user: users }).from(users)
+    .leftJoin(stores, eq(stores.id, users.storeId))
+    .where(and(eq(users.email, normalized), eq(users.active, true), userStoreIsActive)).limit(1);
+  const user = row?.user;
   if (!user || !(await verifyPassword(password, user.passwordHash))) return null;
   const { token, tokenHash } = createSessionToken();
   const expiries = sessionExpiries();
@@ -64,7 +70,8 @@ export async function findPrincipal(token: string): Promise<Principal | null> {
     sessionId: sessions.id,
   })
     .from(sessions).innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.tokenHash, hashToken(token)), isNull(sessions.revokedAt), gt(sessions.idleExpiresAt, now), gt(sessions.absoluteExpiresAt, now), eq(users.active, true)))
+    .leftJoin(stores, eq(stores.id, users.storeId))
+    .where(and(eq(sessions.tokenHash, hashToken(token)), isNull(sessions.revokedAt), gt(sessions.idleExpiresAt, now), gt(sessions.absoluteExpiresAt, now), eq(users.active, true), userStoreIsActive))
     .limit(1);
   if (!row) return null;
   const idleExpiresAt = sessionExpiries(now).idleExpiresAt;
@@ -131,6 +138,20 @@ export async function listActiveStores(): Promise<ActiveStoreOption[]> {
     .orderBy(stores.name);
 }
 
+export type StoreFilterOption = { id: string; name: string; active: boolean };
+
+/**
+ * Lojas para filtros de consulta (Fechamento, Perdas): as ativas primeiro e, depois,
+ * as inativas marcadas, para que o histórico delas continue consultável.
+ */
+export async function listStoresForFilters(): Promise<StoreFilterOption[]> {
+  const rows = await database().db
+    .select({ id: stores.id, name: stores.name, active: stores.active })
+    .from(stores)
+    .orderBy(sql`${stores.active} DESC`, stores.name);
+  return rows.map((s) => ({ ...s, name: s.active ? s.name : `${s.name} (inativa)` }));
+}
+
 export type AdminAssertionExecutor = {
   execute: (query: ReturnType<typeof sql>) => Promise<unknown>;
 };
@@ -144,6 +165,18 @@ export async function assertRemainingActiveAdmins(tx: AdminAssertionExecutor) {
     throw new LastAdminProtectionError(
       "Não é possível concluir esta alteração porque o sistema precisa manter pelo menos um administrador ativo com acesso à Gestão de Usuários."
     );
+  }
+}
+
+/** Loja inativa (ex.: Balneário) não pode ter usuários ativos: o login deles é bloqueado. */
+export async function assertStoreAcceptsActiveUsers(tx: AdminAssertionExecutor, storeId: string | null) {
+  if (!storeId) return;
+  const result = (await tx.execute(
+    sql`SELECT name, active FROM stores WHERE id = ${storeId}::uuid;`
+  )) as Array<{ name?: string; active?: boolean }>;
+  const store = result[0];
+  if (store && store.active === false) {
+    throw new UserValidationError(`A loja ${store.name} está inativa. Usuários dessa loja não podem ficar ativos.`);
   }
 }
 
@@ -181,6 +214,7 @@ export async function createUser(
 
   return dbClient.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${USER_MANAGEMENT_ADVISORY_LOCK_ID});`);
+    await assertStoreAcceptsActiveUsers(tx, normalizedStoreId);
 
     const [existing] = await tx
       .select({ id: users.id })
@@ -320,6 +354,9 @@ export async function updateUser(
 
     if (!currentUser) {
       throw new UserValidationError("Usuário não encontrado.");
+    }
+    if (input.active) {
+      await assertStoreAcceptsActiveUsers(tx, normalizedStoreId);
     }
 
     const [existingWithEmail] = await tx
@@ -469,6 +506,11 @@ export async function toggleUserActive(
 
   return dbClient.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${USER_MANAGEMENT_ADVISORY_LOCK_ID});`);
+
+    if (input.active) {
+      const [target] = await tx.select({ storeId: users.storeId }).from(users).where(eq(users.id, input.id)).limit(1);
+      await assertStoreAcceptsActiveUsers(tx, target?.storeId ?? null);
+    }
 
     const updatedRows = await tx
       .update(users)

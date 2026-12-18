@@ -1468,8 +1468,10 @@ integration("Fase 3: Testes de Integração — Experiência Operacional Store-F
     // Data futura: a participação inicial considera lojas criadas até a data do
     // ciclo, e o banco de teste cria as lojas no dia da execução.
     const cycleDate = "2027-01-12";
+    // Todas as lojas: Balneário está inativa (migração 0029), mas um pedido tardio dela
+    // num ciclo aberto continua sendo atividade legítima que segura o fechamento geral.
     const stores = await db<{ id: string; slug: string; name: string }[]>`
-      SELECT id, slug, name FROM stores WHERE active = true ORDER BY slug
+      SELECT id, slug, name FROM stores ORDER BY slug
     `;
     const storePonta = stores.find((s) => s.slug === "ponta-da-fruta")!;
     const storeBalneario = stores.find((s) => s.slug === "balneario")!;
@@ -2571,9 +2573,10 @@ integration("Fase 3: Testes de Integração — Experiência Operacional Store-F
       // 6. Em um ciclo futuro (quando todas as 3 lojas já existem na data do ciclo):
       const futureCycle = "2026-11-10";
       const futureParticipants = await resolveParticipatingStores(db, futureCycle);
-      // As lojas criadas em 2025-06-01 são reconhecidas normalmente no ciclo de 2026
+      // As lojas criadas em 2025-06-01 são reconhecidas normalmente no ciclo de 2026,
+      // exceto Balneário, que está inativa (migração 0029) e não teve atividade no ciclo.
       expect(futureParticipants.some((s) => s.id === storePonta.id)).toBe(true);
-      expect(futureParticipants.some((s) => s.id === storeBalneario.id)).toBe(true);
+      expect(futureParticipants.some((s) => s.id === storeBalneario.id)).toBe(false);
       expect(futureParticipants.some((s) => s.id === storeSantaMonica.id)).toBe(true);
     } finally {
       // Restaura created_at para data compatível com todos os ciclos de teste

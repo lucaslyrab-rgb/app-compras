@@ -23,7 +23,7 @@ async function summarizeCycles(sql: Sql, cycleDates: string[]): Promise<OpenCycl
   if (cycleDates.length === 0) return [];
 
   const [stores, closures, orders, conferences] = await Promise.all([
-    sql<{ id: string; name: string }[]>`SELECT id, name FROM stores WHERE active = true ORDER BY name`,
+    sql<{ id: string; name: string; active: boolean }[]>`SELECT id, name, active FROM stores ORDER BY name`,
     sql<{ cycle_date: string; status: string }[]>`
       SELECT purchase_cycle_date::text AS cycle_date, status
       FROM purchase_cycle_buyer_closures
@@ -48,7 +48,12 @@ async function summarizeCycles(sql: Sql, cycleDates: string[]): Promise<OpenCycl
   return cycleDates.map((cycleDate) => ({
     cycleDate,
     buyerStatus: closureByCycle.get(cycleDate) === "CLOSED" ? "CLOSED" : "OPEN",
-    stores: stores.map((store) => {
+    // Loja inativa (ex.: Balneário) só entra nos ciclos em que teve pedido ou conferência,
+    // para que uma pendência dela ainda segure o ciclo aberto.
+    stores: stores.filter((store) => {
+      const key = `${cycleDate}|${store.id}`;
+      return store.active || ordersSet.has(key) || confByKey.has(key);
+    }).map((store) => {
       const key = `${cycleDate}|${store.id}`;
       const conf = confByKey.get(key);
       return {

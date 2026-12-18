@@ -54,7 +54,10 @@ No fim aparece a lista de logins, todos com a senha `DEV_PASSWORD`:
 
 - `gestor@local.test` — Gestor
 - `comprador@local.test` — Comprador
-- `loja-ponta-da-fruta@local.test`, `loja-balneario@local.test`, `loja-santa-monica@local.test` — Lojas
+- `loja-ponta-da-fruta@local.test`, `loja-santa-monica@local.test` — Lojas
+
+A loja Balneário fechou em 12/2026 e está inativa (migração 0029): não tem login
+de teste nem entra nos pedidos e ciclos novos, mas continua no histórico.
 
 `npm run dev:setup` pode ser repetido quando quiser; ele não duplica nada.
 
@@ -64,7 +67,7 @@ No fim aparece a lista de logins, todos com a senha `DEV_PASSWORD`:
 npm run dev:pedidos
 ```
 
-Cria um pedido de cada loja no ciclo de compra atual (15 a 25 produtos, com
+Cria um pedido de cada loja ativa no ciclo de compra atual (15 a 25 produtos, com
 produtos em comum entre as lojas) e 5 fornecedores fictícios marcados "(teste)".
 Depois é só entrar como `comprador@local.test` e seguir Consolidado → Custos →
 Destinação, e como loja para a Conferência. Loja que já tem pedido no ciclo é
@@ -80,8 +83,9 @@ npm run dev:ciclo
 Faz tudo de uma vez, pelos mesmos caminhos das telas: pedidos das lojas, custos
 (2 produtos não comprados e 1 comprado sem destinação), destinação com corte
 parcial, corte total e adicionais, uma nota fiscal por loja × fornecedor (imagem
-em branco, só com `LOCAL_STORAGE_DIR`), e conferência com duas lojas finalizadas
-(uma pesagem 12% abaixo e um item não recebido) e a terceira em andamento.
+em branco, só com `LOCAL_STORAGE_DIR`), e conferência com todas as lojas menos
+a última finalizadas (uma pesagem 12% abaixo e um item não recebido) e a última em
+andamento. Com as duas lojas ativas: uma finalizada e uma em andamento.
 Depois entre como `gestor@local.test` → Fechamento integrado. Se o ciclo atual
 já tiver destinação, o comando não mexe em nada.
 

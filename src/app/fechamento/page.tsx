@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { hasPermission } from "@/modules/identity/domain";
-import { listActiveStores } from "@/modules/identity/repository";
+import { listStoresForFilters } from "@/modules/identity/repository";
 import { requirePrincipal } from "@/modules/identity/session";
 import { ClosingWorkspace } from "@/modules/purchasing/reconciliation/closing-workspace";
 import { getClosingOverview, type ClosingSearchParams } from "@/modules/purchasing/reconciliation/closing-service";
@@ -23,6 +23,6 @@ export default async function ReconciliationPage({
     Object.entries(raw).map(([key, value]) => [key, Array.isArray(value) ? value[value.length - 1] : value]),
   ) as ClosingSearchParams;
 
-  const [stores, overview] = await Promise.all([listActiveStores(), getClosingOverview(params)]);
+  const [stores, overview] = await Promise.all([listStoresForFilters(), getClosingOverview(params)]);
   return <ClosingWorkspace overview={overview} stores={stores.map((s) => ({ id: s.id, name: s.name }))} />;
 }

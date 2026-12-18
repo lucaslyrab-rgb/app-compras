@@ -152,7 +152,15 @@ export async function loadSupplierBillingReport(
       CASE WHEN lo.cancelled_at IS NULL THEN lo.cutoff_at::text ELSE NULL END AS cutoff_at
     FROM stores s
     LEFT JOIN latest_orders lo ON lo.store_id = s.id
+    -- Loja inativa (ex.: Balneário) continua nos ciclos em que teve pedido ou destinação.
     WHERE s.active = true
+      OR (lo.id IS NOT NULL AND lo.cancelled_at IS NULL)
+      OR EXISTS (
+        SELECT 1 FROM purchase_cycle_product_allocations pa
+        WHERE pa.store_id = s.id
+          AND pa.purchase_cycle_date = ${cycleDate}::date
+          AND pa.destined_quantity > 0
+      )
     ORDER BY CASE s.slug
       WHEN 'ponta-da-fruta' THEN 1
       WHEN 'balneario' THEN 2
