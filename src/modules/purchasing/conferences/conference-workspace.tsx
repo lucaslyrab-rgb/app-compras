@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { Fragment, useActionState, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { PACKAGED_SECTION_LABEL, sortForOperationalLists, startsPackagedSection } from "@/lib/product-sections";
 import { ProductPhoto } from "@/components/product-photo";
@@ -13,9 +14,6 @@ import {
   type ConferenceOrderSyncStatus,
 } from "./domain";
 import {
-  saveConferenceDraftAction,
-  saveConferenceInputDraftAction,
-  finalizeConferenceAction,
   reconcileConferenceAction,
   cancelConferenceAction,
   addOutsideOrderItemAction,
@@ -80,6 +78,21 @@ function applyInputDrafts(items: ConferenceItem[], drafts: Array<Pick<Conference
   });
 }
 
+async function submitConference(operation: "save" | "finalize", formData: FormData): Promise<ConferenceActionState> {
+  try {
+    const response = await fetch(`/api/conferencia?operation=${operation}`, {
+      method: "POST",
+      headers: { "x-conference-request": "1" },
+      body: formData,
+    });
+    const result = await response.json() as ConferenceActionState;
+    if (result.status === "success" || result.status === "error") return result;
+    throw new Error("Resposta inválida");
+  } catch {
+    return { status: "error", message: "Não foi possível confirmar o salvamento. A pesagem permanece nesta tela; tente salvar novamente ou recarregue para recuperar os rascunhos." };
+  }
+}
+
 function draftTimestamp(): number {
   return Date.now();
 }
@@ -104,6 +117,7 @@ export function ConferenceWorkspace({
   /** Catálogo ativo, para lançar itens recebidos fora do pedido. */
   products?: ConferenceProductOption[];
 }) {
+  const router = useRouter();
   const [items, setItems] = useState<ConferenceItem[]>(() => applyInputDrafts(initialItems, initialInputDrafts));
   const [filter, setFilter] = useState<FilterType>("ALL");
   const [query, setQuery] = useState("");
@@ -112,6 +126,10 @@ export function ConferenceWorkspace({
     ...Object.fromEntries(initialInputDrafts.map((draft) => [draft.productId, draft.rawWeight])),
   }));
   const [draftStatus, setDraftStatus] = useState<"idle" | "saving" | "saved" | "error">(initialInputDrafts.length ? "saved" : "idle");
+  const [recoveredCount, setRecoveredCount] = useState(initialInputDrafts.filter((draft) => {
+    const value = Number(draft.rawWeight.replace(",", "."));
+    return draft.isUnreceived || (draft.rawWeight.trim() !== "" && Number.isFinite(value) && value > 0);
+  }).length);
   const draftTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const draftRequest = useRef<Promise<void>>(Promise.resolve());
   const localDraftKey = `compras:conferencia:rascunho:${userId}:${header.id}`;
@@ -132,7 +150,12 @@ export function ConferenceWorkspace({
       delete draftTimers.current[productId];
       draftRequest.current = draftRequest.current.catch(() => {}).then(async () => {
         try {
-          await saveConferenceInputDraftAction({ conferenceId: header.id, productId, expectedVersion: version, rawWeight, isUnreceived });
+          const response = await fetch("/api/conferencia?operation=input", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-conference-request": "1" },
+            body: JSON.stringify({ conferenceId: header.id, productId, expectedVersion: version, rawWeight, isUnreceived }),
+          });
+          if (!response.ok) throw new Error("Rascunho não confirmado");
           setDraftStatus("saved");
         } catch {
           setDraftStatus("error");
@@ -185,8 +208,11 @@ export function ConferenceWorkspace({
     setSubmittedPayload(itemsJsonPayload);
   }
 
-  const [saveState, saveAction, isSaving] = useActionState(saveConferenceDraftAction, {});
-  const [finalizeState, finalizeAction, isFinalizing] = useActionState(finalizeConferenceAction, {});
+  const [saveState, saveAction, isSaving] = useActionState<ConferenceActionState, FormData>(async (_state, formData) => submitConference("save", formData), {});
+  const [finalizeState, finalizeAction, isFinalizing] = useActionState<ConferenceActionState, FormData>(async (_state, formData) => submitConference("finalize", formData), {});
+  useEffect(() => {
+    if (finalizeState.status === "success") router.refresh();
+  }, [finalizeState.status, router]);
   const [reconcileState, reconcileAction, isReconciling] = useActionState(reconcileConferenceAction, {});
   const [cancelState, cancelAction, isCancelling] = useActionState(cancelConferenceAction, {});
   const [addOutsideState, addOutsideAction, isAddingOutside] = useActionState<OutsideOrderItemState, FormData>(
@@ -213,6 +239,7 @@ export function ConferenceWorkspace({
     if (saveState.status === "success" && typeof saveState.version === "number") {
       setVersion(saveState.version);
       setLastSavedPayload(submittedPayload);
+      setRecoveredCount(0);
     }
   }
   const [syncedFinalizeStateForSavedPayload, setSyncedFinalizeStateForSavedPayload] = useState(finalizeState);
@@ -330,7 +357,7 @@ export function ConferenceWorkspace({
     setFeedback(removeOutsideState);
   }
 
-  const isClosed = header.status === "FINALIZED" || header.status === "CANCELLED";
+  const isClosed = header.status === "FINALIZED" || header.status === "CANCELLED" || finalizeState.status === "success";
   const isSyncing = isReconciling || isCancelling || isAddingOutside || isRemovingOutside;
 
   // Produtos que podem ser lançados fora do pedido: os que ainda não estão na conferência.
@@ -578,6 +605,12 @@ export function ConferenceWorkspace({
             }}
           >
             {feedback.message}
+          </div>
+        )}
+        {!isClosed && recoveredCount > 0 && (
+          <div role="status" style={{ border: "1px solid #b7ebc8", background: "#dcfce7", color: "#14532d", borderRadius: 8, padding: 12, marginBottom: 12 }}>
+            <strong>{recoveredCount} pesagens recuperadas da conferência.</strong>
+            <p style={{ margin: "4px 0 0", fontSize: 13 }}>Revise os valores e use Salvar Parcial para gravá-los. Os demais itens continuam pendentes.</p>
           </div>
         )}
         {!isClosed && draftStatus !== "idle" && (

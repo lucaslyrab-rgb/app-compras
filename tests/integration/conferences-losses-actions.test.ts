@@ -166,6 +166,10 @@ integration("Fase 5: Ações e Serviços de Conferência de Entrega e Perdas", (
       const drafts = await getConferenceInputDrafts(confId, userId1);
       expect(drafts).toMatchObject([{ productId: productId1, rawWeight: "12," }]);
       expect(await getConferenceInputDrafts(confId, userId2)).toEqual([]);
+      expect(await getConferenceInputDrafts(confId, userId2, storeId2)).toEqual([]);
+      expect(await getConferenceInputDrafts(confId, userId2, storeId1)).toMatchObject([
+        { productId: productId1, rawWeight: "12," },
+      ]);
       const official = await getStoreConference(storeId1, cycleDate);
       expect(official!.header.version).toBe(version);
       expect(official!.items.find((item) => item.productId === productId1)?.receivedWeightKg).toBeNull();
@@ -210,6 +214,7 @@ integration("Fase 5: Ações e Serviços de Conferência de Entrega e Perdas", (
       expect(updated!.header.version).toBe(version);
       expect(updated!.items.find((i) => i.productId === productId1)?.receivedWeightKg).toBe(162.4);
       expect(await getConferenceInputDrafts(confId, userId1)).toEqual([]);
+      expect(await getConferenceInputDrafts(confId, userId2, storeId1)).toEqual([]);
       await expect(recordConferenceInputDraft({ conferenceId: confId, storeId: storeId1, userId: userId1,
         productId: productId1, expectedVersion: version - 1, rawWeight: "13", isUnreceived: false }))
         .rejects.toThrow(ConferenceValidationError);
