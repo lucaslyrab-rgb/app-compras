@@ -8,6 +8,10 @@ import {
   isCostChanged,
   parseCostInput,
   storeQuantity,
+  needsBoxWeightConfirmation,
+  normalizeKg,
+  parseBoxWeightKg,
+  validateBoxWeight,
   validatePurchaseCost,
   type PurchaseCostState,
 } from "@/modules/purchasing/costs/domain";
@@ -73,6 +77,11 @@ const states: PurchaseCostState[] = [
     updatedAt: null,
     previousCost: "72.00",
     previousCycleDate: "2026-09-22",
+    boxWeightApplies: false,
+    variableBoxWeight: false,
+    boxWeightKg: null,
+    defaultBoxWeightKg: null,
+    lastBoxWeightKg: null,
   },
   {
     productId: "batata",
@@ -84,6 +93,11 @@ const states: PurchaseCostState[] = [
     updatedAt: "2026-09-22T18:10:00.000Z",
     previousCost: "120.00",
     previousCycleDate: "2026-09-22",
+    boxWeightApplies: false,
+    variableBoxWeight: false,
+    boxWeightKg: null,
+    defaultBoxWeightKg: null,
+    lastBoxWeightKg: null,
   },
   {
     productId: "abacaxi",
@@ -95,6 +109,11 @@ const states: PurchaseCostState[] = [
     updatedAt: null,
     previousCost: null,
     previousCycleDate: null,
+    boxWeightApplies: false,
+    variableBoxWeight: false,
+    boxWeightKg: null,
+    defaultBoxWeightKg: null,
+    lastBoxWeightKg: null,
   },
 ];
 
@@ -219,5 +238,46 @@ describe("Lançamento de custos", () => {
     expect(
       canManagePurchaseCosts({ userId: "1", role: "LOJA", storeId: "s", permissions: ["pedidos:criar", "pedidos:historico"] }),
     ).toBe(false);
+  });
+});
+
+describe("peso da caixa no lançamento de custos", () => {
+  const variable = { boxWeightApplies: true, variableBoxWeight: true };
+  const fixed = { boxWeightApplies: true, variableBoxWeight: false };
+  const notApplicable = { boxWeightApplies: false, variableBoxWeight: true };
+
+  it("lê o peso com vírgula, ponto ou kg e remove zeros à direita", () => {
+    expect(parseBoxWeightKg("18")).toBe("18");
+    expect(parseBoxWeightKg("12,5")).toBe("12.5");
+    expect(parseBoxWeightKg(" 12.250 kg ")).toBe("12.25");
+    expect(parseBoxWeightKg("")).toBeNull();
+    expect(normalizeKg("18.500")).toBe("18.5");
+    expect(normalizeKg("0")).toBeNull();
+  });
+
+  it("recusa peso inválido, zero ou acima de 9.999 kg", () => {
+    expect(() => parseBoxWeightKg("abc")).toThrow("Informe o peso da caixa");
+    expect(() => parseBoxWeightKg("1,2345")).toThrow("Informe o peso da caixa");
+    expect(() => parseBoxWeightKg("0")).toThrow("maior que zero");
+    expect(() => parseBoxWeightKg("10000")).toThrow("maior que zero");
+  });
+
+  it("exige o peso só para produto de peso variável marcado como comprado", () => {
+    expect(() => validateBoxWeight("", true, variable)).toThrow("Confirme o peso da caixa");
+    expect(validateBoxWeight("", false, variable)).toBeNull();
+    expect(validateBoxWeight("", true, fixed)).toBeNull();
+    expect(validateBoxWeight("16,5", true, variable)).toBe("16.5");
+    expect(validateBoxWeight("16", true, fixed)).toBe("16");
+  });
+
+  it("ignora o peso quando o produto não é caixa vendida em KG", () => {
+    expect(validateBoxWeight("16", true, notApplicable)).toBeNull();
+    expect(validateBoxWeight("", true, notApplicable)).toBeNull();
+  });
+
+  it("aponta o produto variável ainda sem peso confirmado", () => {
+    expect(needsBoxWeightConfirmation({ ...variable, boxWeightKg: null })).toBe(true);
+    expect(needsBoxWeightConfirmation({ ...variable, boxWeightKg: "18" })).toBe(false);
+    expect(needsBoxWeightConfirmation({ ...fixed, boxWeightKg: null })).toBe(false);
   });
 });

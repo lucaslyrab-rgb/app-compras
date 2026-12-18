@@ -38,6 +38,8 @@ function source(overrides: Partial<PricingAnalysisSource> = {}): PricingAnalysis
     purchaseFormat: "CX",
     saleUnit: "KG",
     conversionQuantity: "20.000000",
+    registeredConversionQuantity: "20.000000",
+    purchaseBoxWeightKg: null,
     conversionOrigin: "PROVISIONAL",
     beneficiationLossPercent: "40.0000",
     specificMarginPercent: null,

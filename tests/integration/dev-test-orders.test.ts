@@ -63,7 +63,8 @@ integration("Ambiente local: npm run dev:pedidos", () => {
 
   it("cria um pedido por loja no ciclo atual e os fornecedores de teste", async () => {
     const result = await createTestOrders(testDatabaseUrl, new Date(), () => {});
-    expect(result.stores).toHaveLength(3);
+    // Só as lojas ativas: Balneário fechou (migração 0029).
+    expect(result.stores).toHaveLength(2);
     expect(result.stores.every((store) => store.status === "created" && store.items >= 15 && store.items <= 25)).toBe(true);
 
     const orders = await db<{ store_id: string; items: number; cycle: string }[]>`
@@ -71,7 +72,7 @@ integration("Ambiente local: npm run dev:pedidos", () => {
       FROM orders o JOIN order_items oi ON oi.order_id = o.id
       GROUP BY o.id
     `;
-    expect(orders).toHaveLength(3);
+    expect(orders).toHaveLength(2);
     expect(new Set(orders.map((order) => order.cycle))).toEqual(new Set([result.cycleDate]));
     const [{ count }] = await db<{ count: number }[]>`
       SELECT count(*)::int AS count FROM suppliers WHERE corporate_name = ANY(${TEST_SUPPLIERS})
@@ -81,9 +82,9 @@ integration("Ambiente local: npm run dev:pedidos", () => {
 
   it("rodar de novo não duplica pedidos nem fornecedores", async () => {
     const result = await createTestOrders(testDatabaseUrl, new Date(), () => {});
-    expect(result.stores.map((store) => store.status)).toEqual(["skipped-existing", "skipped-existing", "skipped-existing"]);
+    expect(result.stores.map((store) => store.status)).toEqual(["skipped-existing", "skipped-existing"]);
     const [{ orders }] = await db<{ orders: number }[]>`SELECT count(*)::int AS orders FROM orders`;
-    expect(orders).toBe(3);
+    expect(orders).toBe(2);
     const [{ suppliers }] = await db<{ suppliers: number }[]>`SELECT count(*)::int AS suppliers FROM suppliers`;
     expect(suppliers).toBe(TEST_SUPPLIERS.length);
   });
@@ -93,7 +94,7 @@ integration("Ambiente local: npm run dev:pedidos", () => {
     process.env.LOCAL_STORAGE_DIR = storageDir;
     try {
       const result = await createTestCycle(testDatabaseUrl, new Date(), () => {});
-      expect(result).toMatchObject({ skipped: false, notPurchased: 2, purchasedNotDestined: 1, finalizedStores: 2, inProgressStores: 1 });
+      expect(result).toMatchObject({ skipped: false, notPurchased: 2, purchasedNotDestined: 1, finalizedStores: 1, inProgressStores: 1 });
       expect(result.destinedProducts).toBeGreaterThan(5);
       expect(result.invoices).toBeGreaterThan(0);
 
@@ -102,7 +103,7 @@ integration("Ambiente local: npm run dev:pedidos", () => {
       expect(overview.summary?.counts.PURCHASED_NOT_DESTINED).toBe(1);
       expect(overview.summary?.counts.CUT).toBeGreaterThanOrEqual(1);
       expect(overview.summary?.counts.CONFERENCE_DIFFERENCE).toBeGreaterThanOrEqual(1);
-      expect(overview.values?.totals.storesFinalized).toBe(2);
+      expect(overview.values?.totals.storesFinalized).toBe(1);
       expect(overview.values?.totals.purchasedValue).toBeGreaterThan(0);
       expect(overview.values?.stores.some((s) => s.suppliers.some((sup) => sup.invoices.length > 0))).toBe(true);
 

@@ -11,7 +11,10 @@ import {
   formatCostInput,
   formatCurrency,
   isCostChanged,
+  needsBoxWeightConfirmation,
+  parseBoxWeightKg,
   storeQuantity,
+  validateBoxWeight,
   validatePurchaseCost,
   type CostFilter,
   type PurchaseCostProduct,
@@ -23,6 +26,10 @@ type SaveStatus = "idle" | "saving" | "saved" | "error";
 type EditableRow = {
   costInput: string;
   costIsUnit: boolean;
+  /** Peso da caixa digitado (kg); vazio = ainda não confirmado nesta compra. */
+  boxWeightInput: string;
+  /** Último peso gravado, para só salvar quando o digitado mudar. */
+  boxWeightSaved: string;
   purchased: boolean;
   version: number;
   status: SaveStatus;
@@ -45,6 +52,11 @@ function dateLabel(value: string) {
     timeZone: "America/Sao_Paulo",
     dateStyle: "long",
   }).format(new Date(`${value}T12:00:00Z`));
+}
+
+/** "18.5" → "18,5" */
+function kgInput(value: string | null) {
+  return value ? value.replace(".", ",") : "";
 }
 
 function storeLetter(slug: string, name: string) {
@@ -86,6 +98,8 @@ export function PurchaseCostsWorkspace({ data }: { data: PurchaseCostsData }) {
       {
         costInput: formatCostInput(product.currentCost),
         costIsUnit: product.costIsUnit,
+        boxWeightInput: kgInput(product.boxWeightKg),
+        boxWeightSaved: kgInput(product.boxWeightKg),
         purchased: product.purchased,
         version: product.version,
         status: "idle" as const,
@@ -100,6 +114,7 @@ export function PurchaseCostsWorkspace({ data }: { data: PurchaseCostsData }) {
   const rowsRef = useRef(rows);
   const processing = useRef(new Set<string>());
   const inputRefs = useRef(new Map<string, HTMLInputElement[]>());
+  const boxWeightRefs = useRef(new Map<string, HTMLInputElement>());
 
   function visibleInput(productId: string) {
     const connected = (inputRefs.current.get(productId) ?? []).filter(
@@ -142,6 +157,7 @@ export function PurchaseCostsWorkspace({ data }: { data: PurchaseCostsData }) {
             cycleDate: data.cycleDate,
             costInput: target.costInput,
             costIsUnit: target.costIsUnit,
+            boxWeightInput: target.boxWeightInput,
             purchased: target.purchased,
             expectedVersion: target.version,
           });
@@ -189,6 +205,10 @@ export function PurchaseCostsWorkspace({ data }: { data: PurchaseCostsData }) {
             costIsUnit: hasNewerChange
               ? current.costIsUnit
               : result.value.costIsUnit,
+            boxWeightInput: hasNewerChange
+              ? current.boxWeightInput
+              : kgInput(result.value.boxWeightKg),
+            boxWeightSaved: kgInput(result.value.boxWeightKg),
             version: result.value.version,
             savedMutation: targetMutation,
             dirty: hasNewerChange ? current.dirty : false,
@@ -207,7 +227,7 @@ export function PurchaseCostsWorkspace({ data }: { data: PurchaseCostsData }) {
 
   function queueSave(
     productId: string,
-    patch: Partial<Pick<EditableRow, "costInput" | "costIsUnit" | "purchased">>,
+    patch: Partial<Pick<EditableRow, "costInput" | "costIsUnit" | "boxWeightInput" | "purchased">>,
   ) {
     replaceRow(productId, (current) => ({
       ...current,
@@ -240,8 +260,23 @@ export function PurchaseCostsWorkspace({ data }: { data: PurchaseCostsData }) {
 
   function togglePurchased(productId: string, purchased: boolean) {
     const row = rowsRef.current[productId];
+    const product = data.products.find((candidate) => candidate.id === productId);
     try {
       const cost = validatePurchaseCost(row.costInput, purchased);
+      if (product) {
+        try {
+          validateBoxWeight(row.boxWeightInput, purchased, product);
+        } catch (error) {
+          replaceRow(productId, (current) => ({
+            ...current,
+            purchased: false,
+            status: "error",
+            message: error instanceof Error ? error.message : "Confirme o peso da caixa.",
+          }));
+          boxWeightRefs.current.get(productId)?.focus();
+          return;
+        }
+      }
       queueSave(productId, {
         costInput: formatCostInput(cost),
         purchased,
@@ -381,6 +416,91 @@ export function PurchaseCostsWorkspace({ data }: { data: PurchaseCostsData }) {
           )}
         </span>
       </label>
+    );
+  }
+
+  function saveBoxWeight(productId: string, text: string) {
+    const row = rowsRef.current[productId];
+    try {
+      const kg = kgInput(parseBoxWeightKg(text));
+      if (kg === row.boxWeightSaved) {
+        replaceRow(productId, (current) => ({ ...current, boxWeightInput: kg }));
+        return;
+      }
+      queueSave(productId, { boxWeightInput: kg });
+    } catch (error) {
+      replaceRow(productId, (current) => ({
+        ...current,
+        status: "error",
+        message: error instanceof Error ? error.message : "Peso da caixa inválido.",
+      }));
+    }
+  }
+
+  /** Peso da caixa desta compra: usado na Precificação e sugerido na Destinação. */
+  function renderBoxWeight(product: PurchaseCostProduct, layout: "desktop" | "mobile") {
+    if (!product.boxWeightApplies) return null;
+    const row = rows[product.id];
+    // Só os produtos de peso variável pedem o peso; os demais mostram o campo
+    // apenas se já há um peso salvo nesta compra.
+    if (!product.variableBoxWeight && !row.boxWeightSaved) return null;
+    let confirmedKg: string | null = null;
+    try {
+      confirmedKg = parseBoxWeightKg(row.boxWeightInput);
+    } catch {
+      confirmedKg = null;
+    }
+    const pending = needsBoxWeightConfirmation({ ...product, boxWeightKg: confirmedKg });
+    const differs = Boolean(confirmedKg && product.defaultBoxWeightKg && confirmedKg !== product.defaultBoxWeightKg);
+    const shortcuts = [
+      product.defaultBoxWeightKg ? { label: "Cadastro", kg: product.defaultBoxWeightKg } : null,
+      product.lastBoxWeightKg && product.lastBoxWeightKg !== product.defaultBoxWeightKg
+        ? { label: "Última", kg: product.lastBoxWeightKg }
+        : null,
+    ].filter((item): item is { label: string; kg: string } => item !== null && item.kg !== confirmedKg);
+    const id = `box-weight-${layout}-${product.id}`;
+    return (
+      <div
+        className={`cost-box-weight cost-box-weight--${layout}${pending ? " cost-box-weight--pending" : ""}${differs ? " cost-box-weight--differs" : ""}`}
+      >
+        <label htmlFor={id}>
+          {pending ? "Confirmar peso" : product.variableBoxWeight ? "Peso variável" : "Caixa"}
+        </label>
+        <span className="cost-box-weight__field">
+          <input
+            id={id}
+            ref={(element) => {
+              if (element && element.offsetParent !== null) boxWeightRefs.current.set(product.id, element);
+            }}
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder={product.defaultBoxWeightKg ? kgInput(product.defaultBoxWeightKg) : "kg"}
+            aria-label={`Peso da caixa de ${product.name} nesta compra, em kg`}
+            value={row.boxWeightInput}
+            onFocus={(event) => event.currentTarget.select()}
+            onChange={(event) =>
+              replaceRow(product.id, (current) => ({ ...current, boxWeightInput: event.target.value, status: "idle", message: "" }))
+            }
+            onBlur={(event) => saveBoxWeight(product.id, event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              event.currentTarget.blur();
+            }}
+          />
+          <span aria-hidden="true">kg</span>
+        </span>
+        {shortcuts.map((item) => (
+          <button
+            key={item.label}
+            type="button"
+            className="cost-box-weight__shortcut"
+            onClick={() => queueSave(product.id, { boxWeightInput: kgInput(item.kg) })}
+          >
+            {item.label} {kgInput(item.kg)} kg
+          </button>
+        ))}
+      </div>
     );
   }
 
@@ -580,6 +700,7 @@ export function PurchaseCostsWorkspace({ data }: { data: PurchaseCostsData }) {
                   <td>
                     {renderCostInput(product, "desktop")}
                     {renderUnitCostToggle(product, "desktop")}
+                    {renderBoxWeight(product, "desktop")}
                     {renderRowStatus(product.id, "desktop")}
                   </td>
                   <td>
@@ -647,6 +768,7 @@ export function PurchaseCostsWorkspace({ data }: { data: PurchaseCostsData }) {
                     <span className="visually-hidden">Atual</span>
                     {renderCostInput(product, "mobile")}
                   </div>
+                  {renderBoxWeight(product, "mobile")}
                 </div>
               </article>
               </Fragment>

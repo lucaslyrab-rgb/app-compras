@@ -15,6 +15,7 @@ const productFields = {
   purchaseFormat: z.string().trim().min(1).max(16),
   exclusiveSupplier: z.boolean(),
   isPackaged: z.boolean().optional(),
+  variableBoxWeight: z.boolean().optional(),
   saleUnit: z.string().max(16),
   conversionQuantity: z.string().max(32),
   beneficiationLossPercent: z.string().max(32),

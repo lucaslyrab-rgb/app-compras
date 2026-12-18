@@ -2,11 +2,13 @@ import { AuthorizationError, type Principal } from "@/modules/identity";
 import {
   buildPurchaseCostProducts,
   canManagePurchaseCosts,
+  validateBoxWeight,
   validatePurchaseCost,
   type PurchaseCostsData,
 } from "./domain";
 import {
   persistPurchaseCost,
+  readBoxWeightRule,
   readPurchaseCostStates,
 } from "./repository";
 import { isCycleDate } from "../domain";
@@ -43,6 +45,7 @@ export async function savePurchaseCost(
     cycleDate: string;
     costInput: string;
     costIsUnit?: boolean;
+    boxWeightInput?: string;
     purchased: boolean;
     expectedVersion: number;
   },
@@ -58,11 +61,19 @@ export async function savePurchaseCost(
   if (!product)
     throw new Error("Produto sem pedido válido neste ciclo de compra.");
   const cost = validatePurchaseCost(input.costInput, input.purchased);
+  // Peso não enviado = mantém o já confirmado no ciclo.
+  const rule = await readBoxWeightRule(input.productId, input.cycleDate);
+  const boxWeightKg = validateBoxWeight(
+    input.boxWeightInput ?? rule.currentBoxWeightKg ?? "",
+    input.purchased,
+    rule,
+  );
   return persistPurchaseCost(principal, {
     productId: input.productId,
     cycleDate: input.cycleDate,
     cost,
     costIsUnit: input.costIsUnit ?? false,
+    boxWeightKg,
     purchased: input.purchased,
     expectedVersion: input.expectedVersion,
   });

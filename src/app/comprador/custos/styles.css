@@ -303,6 +303,73 @@
   accent-color: var(--brand-700);
 }
 
+/* Peso da caixa desta compra (v1.6): usado na Precificação e sugerido na Destinação. */
+.cost-box-weight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 4px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--ink-600);
+  font-size: 0.7rem;
+}
+
+.cost-box-weight > label { font-weight: 700; white-space: nowrap; }
+
+.cost-box-weight__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.cost-box-weight__field input {
+  width: 4.2em;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  color: var(--ink-900);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cost-box-weight__shortcut {
+  min-height: 28px;
+  padding: 2px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--brand-700);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cost-box-weight__shortcut:hover { background: var(--brand-100); }
+
+/* Peso diferente do cadastro: destaque para quem revisa a precificação. */
+.cost-box-weight--differs {
+  border-color: var(--status-partial-dot);
+  background: var(--status-partial-bg);
+  color: var(--status-partial-fg);
+}
+
+/* Peso variável ainda sem confirmação: impede marcar como comprado. */
+.cost-box-weight--pending {
+  border-color: var(--status-total-dot);
+  background: var(--status-total-bg);
+  color: var(--status-total-fg);
+}
+
 .cost-shell .store-blue { background: #edf4fd; }
 .cost-shell .store-green { background: #ecf7ef; }
 .cost-shell .store-orange { background: #fff3e8; }
@@ -892,6 +959,8 @@
 
   .cost-card-fields .purchase-toggle__desktop-label { display: none; }
   .cost-card-fields .purchase-toggle__mobile-label { display: inline; }
+
+  .cost-card-fields .cost-box-weight { grid-column: 2 / -1; margin-top: 0; }
 
   .cost-current-field {
     grid-area: cur;

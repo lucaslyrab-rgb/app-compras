@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   loadConsolidated: vi.fn(),
   readPurchaseCostStates: vi.fn(),
   persistPurchaseCost: vi.fn(),
+  readBoxWeightRule: vi.fn(),
 }));
 
 vi.mock("@/modules/purchasing/service", () => ({
@@ -15,6 +16,7 @@ vi.mock("@/modules/purchasing/service", () => ({
 vi.mock("@/modules/purchasing/costs/repository", () => ({
   readPurchaseCostStates: mocks.readPurchaseCostStates,
   persistPurchaseCost: mocks.persistPurchaseCost,
+  readBoxWeightRule: mocks.readBoxWeightRule,
 }));
 
 import {
@@ -66,6 +68,7 @@ describe("orquestração de custos", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.loadConsolidated.mockResolvedValue(consolidated);
+    mocks.readBoxWeightRule.mockResolvedValue({ boxWeightApplies: false, variableBoxWeight: false, currentBoxWeightKg: null });
     mocks.readPurchaseCostStates.mockResolvedValue([
       {
         productId: consolidated.products[0].id,
@@ -122,10 +125,28 @@ describe("orquestração de custos", () => {
       cycleDate: consolidated.cycleDate,
       cost: "75.50",
       costIsUnit: false,
+      boxWeightKg: null,
       purchased: true,
       expectedVersion: 0,
     });
     expect(result).toMatchObject({ cost: "75.50", purchased: true });
+  });
+
+  it("exige o peso da caixa de produto com peso variável ao marcar como comprado", async () => {
+    mocks.readBoxWeightRule.mockResolvedValue({ boxWeightApplies: true, variableBoxWeight: true, currentBoxWeightKg: null });
+    const base = { productId: consolidated.products[0].id, cycleDate: consolidated.cycleDate, costInput: "75", expectedVersion: 0 };
+    await expect(savePurchaseCost(buyer, { ...base, purchased: true })).rejects.toThrow(/Confirme o peso da caixa/);
+    expect(mocks.persistPurchaseCost).not.toHaveBeenCalled();
+    await savePurchaseCost(buyer, { ...base, purchased: true, boxWeightInput: "16,5" });
+    expect(mocks.persistPurchaseCost).toHaveBeenLastCalledWith(buyer, expect.objectContaining({ boxWeightKg: "16.5", purchased: true }));
+  });
+
+  it("mantém o peso já confirmado quando a tela não envia o peso", async () => {
+    mocks.readBoxWeightRule.mockResolvedValue({ boxWeightApplies: true, variableBoxWeight: true, currentBoxWeightKg: "17.250" });
+    await savePurchaseCost(buyer, {
+      productId: consolidated.products[0].id, cycleDate: consolidated.cycleDate, costInput: "80", purchased: true, expectedVersion: 1,
+    });
+    expect(mocks.persistPurchaseCost).toHaveBeenLastCalledWith(buyer, expect.objectContaining({ boxWeightKg: "17.25" }));
   });
 
   it("recusa Loja antes de ler ou gravar", async () => {

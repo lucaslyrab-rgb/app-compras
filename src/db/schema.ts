@@ -49,6 +49,8 @@ export const products = pgTable("products", {
   exclusiveSupplier: boolean("exclusive_supplier").notNull().default(false),
   /** Seção "Embalados": aparece depois dos demais produtos nas listas operacionais. */
   isPackaged: boolean("is_packaged").notNull().default(false),
+  /** Peso da caixa varia de uma compra para outra: o comprador confirma no Lançamento de Custos. */
+  variableBoxWeight: boolean("variable_box_weight").notNull().default(false),
   active: boolean("active").notNull().default(true),
   version: integer("version").notNull().default(1),
   photoKey: text("photo_key"),
@@ -128,6 +130,8 @@ export const purchaseCycleProductCosts = pgTable("purchase_cycle_product_costs",
   purchaseCycleDate: date("purchase_cycle_date").notNull(),
   cost: numeric("cost", { precision: 12, scale: 2 }),
   costIsUnit: boolean("cost_is_unit").notNull().default(false),
+  /** Peso da caixa desta compra (kg); a Precificação usa no lugar da conversão do produto. */
+  boxWeightKg: numeric("box_weight_kg", { precision: 12, scale: 3 }),
   purchased: boolean("purchased").notNull().default(false),
   purchasedAt: timestamp("purchased_at", { withTimezone: true }),
   updatedBy: uuid("updated_by").notNull().references(() => users.id, { onDelete: "restrict" }),
@@ -141,7 +145,8 @@ export const purchaseCycleProductCosts = pgTable("purchase_cycle_product_costs",
   check("purchase_cycle_product_costs_cost_check", sql`${table.cost} IS NULL OR (${table.cost} > 0 AND ${table.cost} <= 99999999.99)`),
   check("purchase_cycle_product_costs_purchased_cost_check", sql`NOT ${table.purchased} OR ${table.cost} IS NOT NULL`),
   check("purchase_cycle_product_costs_purchased_at_check", sql`(${table.purchased} AND ${table.purchasedAt} IS NOT NULL) OR (NOT ${table.purchased} AND ${table.purchasedAt} IS NULL)`),
-  check("purchase_cycle_product_costs_version_check", sql`${table.version} > 0`)
+  check("purchase_cycle_product_costs_version_check", sql`${table.version} > 0`),
+  check("purchase_cycle_product_costs_box_weight_check", sql`${table.boxWeightKg} IS NULL OR (${table.boxWeightKg} > 0 AND ${table.boxWeightKg} <= 9999)`)
 ]);
 
 export const productPricingParameters = pgTable("product_pricing_parameters", {
@@ -276,6 +281,8 @@ export const productSuppliers = pgTable("product_suppliers", {
   isExclusive: boolean("is_exclusive").notNull().default(false),
   active: boolean("active").notNull().default(true),
   notes: text("notes"),
+  /** Peso padrão da caixa deste fornecedor (kg); null = usa a conversão do produto. */
+  boxWeightKg: numeric("box_weight_kg", { precision: 12, scale: 3 }),
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -295,6 +302,19 @@ export const productSuppliersRelations = relations(productSuppliers, ({ one }) =
   creator: one(users, { fields: [productSuppliers.createdBy], references: [users.id] }),
   updater: one(users, { fields: [productSuppliers.updatedBy], references: [users.id] })
 }));
+
+/** Peso da caixa informado na Destinação para uma compra (ciclo × produto × fornecedor), para todas as lojas. */
+export const purchaseCycleBoxWeights = pgTable("purchase_cycle_box_weights", {
+  purchaseCycleDate: date("purchase_cycle_date").notNull(),
+  productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "restrict" }),
+  supplierId: uuid("supplier_id").notNull().references(() => suppliers.id, { onDelete: "restrict" }),
+  boxWeightKg: numeric("box_weight_kg", { precision: 12, scale: 3 }).notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.purchaseCycleDate, table.productId, table.supplierId] }),
+  index("purchase_cycle_box_weights_product_supplier_idx").on(table.productId, table.supplierId),
+]);
 
 export const purchaseCycleProductAllocations = pgTable("purchase_cycle_product_allocations", {
   id: uuid("id").primaryKey().defaultRandom(),

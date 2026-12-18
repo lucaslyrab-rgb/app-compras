@@ -9,7 +9,21 @@ export const MAX_COST_CENTS = 9_999_999_999n;
 
 export type CostFilter = "all" | "pending" | "purchased";
 
-export type PurchaseCostState = {
+/** Peso da caixa no Lançamento de Custos (v1.6). */
+export type BoxWeightState = {
+  /** Produto comprado em caixa e vendido em kg: só esses têm peso de caixa. */
+  boxWeightApplies: boolean;
+  /** "Peso variável" no cadastro: o peso precisa ser confirmado antes de marcar como comprado. */
+  variableBoxWeight: boolean;
+  /** Peso confirmado nesta compra (kg), ou null. */
+  boxWeightKg: string | null;
+  /** Conversão do cadastro do produto (kg por caixa). */
+  defaultBoxWeightKg: string | null;
+  /** Peso confirmado na compra anterior do produto. */
+  lastBoxWeightKg: string | null;
+};
+
+export type PurchaseCostState = BoxWeightState & {
   productId: string;
   exclusiveSupplier: boolean;
   currentCost: string | null;
@@ -21,7 +35,7 @@ export type PurchaseCostState = {
   previousCycleDate: string | null;
 };
 
-export type PurchaseCostProduct = ConsolidatedProduct & {
+export type PurchaseCostProduct = ConsolidatedProduct & BoxWeightState & {
   exclusiveSupplier: boolean;
   previousCost: string | null;
   previousCycleDate: string | null;
@@ -46,6 +60,7 @@ export type SavedPurchaseCost = {
   cycleDate: string;
   cost: string | null;
   costIsUnit: boolean;
+  boxWeightKg: string | null;
   purchased: boolean;
   version: number;
   updatedAt: string;
@@ -140,6 +155,49 @@ export function validatePurchaseCost(costInput: string, purchased: boolean) {
   return cost;
 }
 
+/** Texto do peso em kg sem zeros à direita ("18.500" → "18.5"). */
+export function normalizeKg(value: string | number | null | undefined) {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? String(Math.round(n * 1000) / 1000) : null;
+}
+
+/** Peso digitado ("18", "18,5", "12.25 kg"); vazio = não informado. */
+export function parseBoxWeightKg(input: string | null | undefined) {
+  const cleaned = (input ?? "").trim().replace(/\s*kg$/i, "").replace(",", ".");
+  if (!cleaned) return null;
+  if (!/^\d+(\.\d{1,3})?$/.test(cleaned))
+    throw new PurchaseCostValidationError("Informe o peso da caixa em kg, por exemplo 18 ou 12,5.");
+  const value = Number(cleaned);
+  if (!(value > 0) || value > 9999)
+    throw new PurchaseCostValidationError("O peso da caixa deve ser maior que zero e até 9.999 kg.");
+  return normalizeKg(value);
+}
+
+/**
+ * Peso da caixa a gravar com o custo. Produto de peso variável só pode ser
+ * marcado como comprado com o peso confirmado, para a Precificação não usar
+ * a conversão do cadastro por engano.
+ */
+export function validateBoxWeight(
+  boxWeightInput: string | null | undefined,
+  purchased: boolean,
+  rule: { boxWeightApplies: boolean; variableBoxWeight: boolean },
+) {
+  if (!rule.boxWeightApplies) return null;
+  const kg = parseBoxWeightKg(boxWeightInput);
+  if (purchased && rule.variableBoxWeight && !kg)
+    throw new PurchaseCostValidationError(
+      "Confirme o peso da caixa antes de marcar como comprado: este produto tem peso variável.",
+    );
+  return kg;
+}
+
+/** Produto de peso variável que já tem custo, mas ainda está sem o peso confirmado. */
+export function needsBoxWeightConfirmation(product: Pick<PurchaseCostProduct, "boxWeightApplies" | "variableBoxWeight" | "boxWeightKg">) {
+  return product.boxWeightApplies && product.variableBoxWeight && !product.boxWeightKg;
+}
+
 export function buildPurchaseCostProducts(
   consolidated: ConsolidatedData,
   states: PurchaseCostState[],
@@ -163,6 +221,12 @@ export function buildPurchaseCostProducts(
         purchased: state?.purchased ?? false,
         version: state?.version ?? 0,
         updatedAt: state?.updatedAt ?? null,
+        boxWeightApplies: state?.boxWeightApplies ?? false,
+        variableBoxWeight: state?.variableBoxWeight ?? false,
+        // O peso não é herdado da compra anterior: precisa ser confirmado nesta.
+        boxWeightKg: state?.boxWeightKg ?? null,
+        defaultBoxWeightKg: state?.defaultBoxWeightKg ?? null,
+        lastBoxWeightKg: state?.lastBoxWeightKg ?? null,
       };
     });
 }

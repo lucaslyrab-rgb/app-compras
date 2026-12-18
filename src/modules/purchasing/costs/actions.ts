@@ -15,6 +15,7 @@ const inputSchema = z.object({
   cycleDate: z.iso.date(),
   costInput: z.string().max(32),
   costIsUnit: z.boolean(),
+  boxWeightInput: z.string().max(16).optional(),
   purchased: z.boolean(),
   expectedVersion: z.number().int().nonnegative(),
 });

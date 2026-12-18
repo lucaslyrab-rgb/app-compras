@@ -55,9 +55,10 @@ type CostHistoryRow = {
   revisedAfterPurchase: boolean;
   basisRecorded: boolean;
   conversionRecorded: boolean;
+  boxWeightKg: string | null;
 };
 
-function source(row: AnalysisRow, history: PreviousOfficialCost[]): PricingAnalysisSource {
+function source(row: AnalysisRow, history: PreviousOfficialCost[], purchaseBoxWeightKg: string | null): PricingAnalysisSource {
   const officialCost = history.at(-1) ?? null;
   return {
     id: row.id,
@@ -67,7 +68,9 @@ function source(row: AnalysisRow, history: PreviousOfficialCost[]): PricingAnaly
     photoUpdatedAt: row.photoUpdatedAt ? new Date(row.photoUpdatedAt).toISOString() : null,
     purchaseFormat: row.purchaseFormat,
     saleUnit: row.saleUnit,
-    conversionQuantity: row.conversionQuantity,
+    conversionQuantity: purchaseBoxWeightKg ?? row.conversionQuantity,
+    registeredConversionQuantity: row.conversionQuantity,
+    purchaseBoxWeightKg,
     conversionOrigin: row.conversionOrigin,
     beneficiationLossPercent: row.beneficiationLossPercent,
     specificMarginPercent: row.specificMarginPercent,
@@ -180,7 +183,9 @@ export async function readPricingAnalysisSources(principal: Principal, operation
              c.purchased_at AS "purchasedAt",
              c.version > 1 AND c.updated_at > c.purchased_at AS "revisedAfterPurchase",
              c.updated_at >= pp.created_at AS "basisRecorded",
-             c.updated_at >= pp.updated_at AS "conversionRecorded"
+             c.updated_at >= pp.updated_at AS "conversionRecorded",
+             CASE WHEN p.purchase_format <> 'KG' AND pp.sale_unit = 'KG'
+                  THEN c.box_weight_kg::text END AS "boxWeightKg"
       FROM purchase_cycle_product_costs c
       JOIN products p ON p.id = c.product_id AND p.active
       JOIN product_pricing_parameters pp ON pp.product_id = c.product_id
@@ -193,7 +198,9 @@ export async function readPricingAnalysisSources(principal: Principal, operation
     `,
   ]);
   const histories = new Map<string, PreviousOfficialCost[]>();
+  const officialBoxWeights = new Map<string, string | null>();
   for (const row of costRows) {
+    officialBoxWeights.set(row.productId, row.boxWeightKg);
     const item: PreviousOfficialCost = {
       id: row.id,
       cost: row.cost,
@@ -207,11 +214,12 @@ export async function readPricingAnalysisSources(principal: Principal, operation
     };
     histories.set(row.productId, [...(histories.get(row.productId) ?? []), item]);
   }
-  return rows.map((row) => source(row, histories.get(row.id) ?? []));
+  return rows.map((row) => source(row, histories.get(row.id) ?? [], officialBoxWeights.get(row.id) ?? null));
 }
 
 type ReviewInputRow = {
   productId: string;
+  purchaseFormat: string;
   saleUnit: string;
   conversionQuantity: string;
   conversionOrigin: ConversionOrigin;
@@ -225,6 +233,7 @@ type ReviewInputRow = {
 
 type OfficialRow = {
   id: string;
+  boxWeightKg: string | null;
   cost: string;
   costIsUnit: boolean;
   version: number;
@@ -239,7 +248,8 @@ export async function persistPricingReview(
   authorizePricingManagement(principal);
   return database().sql.begin(async (sql) => {
     const [parameters] = await sql<ReviewInputRow[]>`
-      SELECT pp.product_id AS "productId", pp.sale_unit AS "saleUnit",
+      SELECT pp.product_id AS "productId", p.purchase_format AS "purchaseFormat",
+             pp.sale_unit AS "saleUnit",
              pp.conversion_quantity::text AS "conversionQuantity",
              pp.conversion_origin AS "conversionOrigin",
              pp.beneficiation_loss_percent::text AS "lossPercent",
@@ -263,7 +273,9 @@ export async function persistPricingReview(
           AND purchase_cycle_date <= ${input.operationalDate}::date
       )
       SELECT id, cost::text, cost_is_unit AS "costIsUnit", version,
-             purchase_cycle_date::text AS "cycleDate", purchased_at AS "purchasedAt"
+             purchase_cycle_date::text AS "cycleDate", purchased_at AS "purchasedAt",
+             CASE WHEN ${parameters.purchaseFormat} <> 'KG' AND ${parameters.saleUnit} = 'KG'
+                  THEN box_weight_kg::text END AS "boxWeightKg"
       FROM purchase_cycle_product_costs
       WHERE product_id = ${input.productId} AND purchased AND cost IS NOT NULL
         AND purchase_cycle_date <= (SELECT cycle_date FROM pricing_reference)
@@ -273,6 +285,8 @@ export async function persistPricingReview(
       FOR SHARE
     `;
     if (!official) throw new PricingReviewError("Produto sem custo oficial.");
+    // Peso da caixa confirmado no lançamento de custos vale para esta compra.
+    const conversionQuantity = official.boxWeightKg ?? parameters.conversionQuantity;
     const desiredMarginPercent = parameters.specificMarginPercent ?? parameters.defaultMarginPercent;
     const fingerprint = pricingFingerprint({
       officialCost: {
@@ -285,7 +299,7 @@ export async function persistPricingReview(
         revisedAfterPurchase: false,
       },
       saleUnit: parameters.saleUnit,
-      conversionQuantity: parameters.conversionQuantity,
+      conversionQuantity,
       beneficiationLossPercent: parameters.lossPercent,
       operatingCostPercent: parameters.operatingCostPercent,
       desiredMarginPercent,
@@ -295,7 +309,7 @@ export async function persistPricingReview(
     const calculation = calculatePricing({
       officialCost: official.cost,
       costIsUnit: official.costIsUnit,
-      conversionQuantity: parameters.conversionQuantity,
+      conversionQuantity,
       lossPercent: parameters.lossPercent,
       operatingCostPercent: parameters.operatingCostPercent,
       desiredMarginPercent,
@@ -322,7 +336,7 @@ export async function persistPricingReview(
       ) VALUES (
         ${input.productId}, ${official.id}, ${official.version},
         ${official.cycleDate}::date, ${official.cost}, ${official.costIsUnit},
-        ${parameters.saleUnit}, ${parameters.conversionQuantity}, ${parameters.conversionOrigin},
+        ${parameters.saleUnit}, ${conversionQuantity}, ${parameters.conversionOrigin},
         ${parameters.lossPercent}, ${parameters.parameterVersion},
         ${parameters.operatingCostPercent}, ${desiredMarginPercent},
         ${parameters.specificMarginPercent === null ? "DEFAULT" : "SPECIFIC"},

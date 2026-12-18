@@ -22,13 +22,12 @@ describe("arquitetura e isolamento de módulos", () => {
     }
   });
 
-  it("descobre e ordena as migrations, incluindo a 0028 de rascunhos", async () => {
+  it("descobre e ordena as migrations 0001–0029 sem lacunas (0027 = peso da caixa)", async () => {
     const migrations = await discoverMigrations(path.resolve("migrations"));
     const versions = migrations.map((filename) => filename.slice(0, 4));
-    expect(versions.slice(0, 26)).toEqual(
-      Array.from({ length: 26 }, (_, index) => String(index + 1).padStart(4, "0")),
+    expect(versions.slice(0, 29)).toEqual(
+      Array.from({ length: 29 }, (_, index) => String(index + 1).padStart(4, "0")),
     );
-    expect(versions).toContain("0028");
     expect(versions).toEqual([...versions].sort());
   });
 

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { requirePrincipal } from "@/modules/identity/session";
 import { hasPermission } from "@/modules/identity/domain";
-import { listActiveStores } from "@/modules/identity/repository";
+import { listStoresForFilters } from "@/modules/identity/repository";
 import { queryLossesForManagement, countLossesForManagement, aggregateLossesForManagement } from "@/modules/purchasing/losses/repository";
 import { LossDashboardWorkspace, DEFAULT_LOSS_PAGE_SIZE } from "@/modules/purchasing/losses/loss-dashboard-workspace";
 
@@ -19,7 +19,7 @@ export default async function CompradorLossesPage({
   }
 
   const params = await searchParams;
-  const stores = await listActiveStores();
+  const stores = await listStoresForFilters();
 
   const filters = {
     storeId: params.storeId || undefined,

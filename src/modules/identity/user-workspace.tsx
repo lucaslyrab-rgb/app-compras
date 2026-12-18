@@ -831,6 +831,10 @@ export function UserWorkspace({
                         {s.name}
                       </option>
                     ))}
+                    {/* Loja inativa (ex.: Balneário) não está na lista, mas continua sendo a do usuário. */}
+                    {editingUser.storeId && !stores.some((s) => s.id === editingUser.storeId) ? (
+                      <option value={editingUser.storeId}>{editingUser.storeName ?? "Loja"} (inativa)</option>
+                    ) : null}
                   </select>
                 </label>
               </div>
