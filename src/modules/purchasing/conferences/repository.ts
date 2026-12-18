@@ -64,7 +64,7 @@ export async function recordConferenceInputDraft(params: {
   });
 }
 
-export async function getConferenceInputDrafts(conferenceId: string, userId: string): Promise<ConferenceInputDraft[]> {
+export async function getConferenceInputDrafts(conferenceId: string, userId: string, storeId?: string): Promise<ConferenceInputDraft[]> {
   const { sql } = database();
   const rows = await sql`
     SELECT DISTINCT ON (a.metadata->>'productId')
@@ -75,9 +75,19 @@ export async function getConferenceInputDrafts(conferenceId: string, userId: str
     FROM audit_events a
     JOIN store_delivery_conference_items i ON i.conference_id::text = a.entity_id
       AND i.product_id::text = a.metadata->>'productId' AND i.removed_from_order = false
+    JOIN store_delivery_conferences c ON c.id = i.conference_id
     WHERE a.entity_type = 'store_delivery_conferences'
       AND a.entity_id = ${conferenceId}
-      AND a.actor_id = ${userId}::uuid
+      AND c.status = 'IN_PROGRESS'
+      AND (
+        (a.actor_id = ${userId}::uuid AND (${storeId ?? null}::uuid IS NULL OR c.store_id = ${storeId ?? null}::uuid))
+        OR (
+          c.store_id = ${storeId ?? null}::uuid
+          AND i.checked_at IS NULL AND i.received_weight_kg IS NULL AND NOT i.is_unreceived
+        )
+      )
+      AND a.metadata->>'storeId' = c.store_id::text
+      AND a.metadata->>'cycleDate' = c.purchase_cycle_date::text
       AND a.action = 'store_delivery_conference.input_draft'
       AND a.created_at > i.updated_at
     ORDER BY a.metadata->>'productId', a.created_at DESC, a.id DESC

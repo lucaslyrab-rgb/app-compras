@@ -97,7 +97,7 @@ export default async function ConferencePage({
         }))
       : [];
   const inputDrafts = conferenceData.header.status === "IN_PROGRESS"
-    ? await getConferenceInputDrafts(conferenceData.header.id, principal.userId)
+    ? await getConferenceInputDrafts(conferenceData.header.id, principal.userId, conferenceData.header.storeId)
     : [];
 
   return (
