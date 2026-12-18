@@ -51,6 +51,10 @@ export type PricingAnalysisSource = Pick<PricingProduct,
   "id" | "erpCode" | "name" | "photoKey" | "photoUpdatedAt" | "purchaseFormat" | "saleUnit" | "conversionQuantity" |
   "conversionOrigin" | "beneficiationLossPercent" | "specificMarginPercent" | "version" | "updatedAt"
 > & {
+  /** Conversão do cadastro do produto; conversionQuantity pode vir do peso da compra. */
+  registeredConversionQuantity: string;
+  /** Peso da caixa confirmado no lançamento de custos da compra oficial. */
+  purchaseBoxWeightKg: string | null;
   settings: PricingSettings;
   officialCost: OfficialCost | null;
   officialCostHistory: PreviousOfficialCost[];
